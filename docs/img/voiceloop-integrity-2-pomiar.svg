@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 1440 720" role="img" aria-labelledby="t d" font-family="Segoe UI,Arial,sans-serif">
+<title id="t">VoiceLoop Integrity, część 2 z 3: jak mierzymy rozwój</title>
+<desc id="d">Karta pomiaru. Liczymy pary rozmów, nie pojedyncze trafne odpowiedzi. Jedna para powstaje przez zmianę jednego zdania: po porannym „Zatwierdzamy wtorek” o 13:00 pada albo „Odwołujemy wtorek” (stan: wtorek odwołany, podstawa: 13:00), albo „Czy odwołujemy wtorek?” (stan: wtorek potwierdzony, podstawa: 10:00). Zasady: punkt za parę tylko wtedy, gdy oba stany i obie podstawy są poprawne; ten sam odłożony zestaw po każdej zmianie, oznaczony z góry przez człowieka; pary dobrane tak, by nie wystarczyło pierwsze ani ostatnie trafienie. Dwa etapy: najpierw komplet wypowiedzi, potem rozstrzygnięcie ukryte w kolejnej ścieżce.</desc>
+<defs>
+<linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#071E2A"/><stop offset=".55" stop-color="#0E2631"/><stop offset="1" stop-color="#153B38"/></linearGradient>
+<clipPath id="card"><rect width="1440" height="720" rx="32"/></clipPath>
+</defs>
+<g clip-path="url(#card)">
+<rect width="1440" height="720" fill="url(#bg)"/>
+<path d="M0 620 Q560 490 1440 650 L1440 720 H0Z" fill="#28625C" opacity=".13"/>
+</g>
+
+<text x="95" y="88" font-size="22" font-weight="700" letter-spacing="1.5" fill="#78DBC5">VOICELOOP  /  INTEGRITY</text>
+<text x="1345" y="88" font-size="22" font-weight="600" letter-spacing="1.5" fill="#8FAEB5" text-anchor="end">2 / 3  ·  JAK MIERZYMY</text>
+
+<text x="95" y="158" font-size="48" font-weight="700" fill="#FFFFFF">Liczymy pary rozmów,</text>
+<text x="95" y="216" font-size="48" font-weight="700" fill="#6DE6BA">nie pojedyncze trafne odpowiedzi.</text>
+
+<text x="95" y="292" font-size="20" font-weight="700" letter-spacing="2" fill="#8FAEB5">JEDNA PARA: ZMIENIAMY JEDNO ZDANIE</text>
+<path d="M118 340 V456 M118 490 V505" stroke="#35565E" stroke-width="2" fill="none"/>
+<circle cx="118" cy="332" r="7" fill="#0E2631" stroke="#6A8E96" stroke-width="2"/>
+<text x="146" y="340" font-size="22" font-weight="600" fill="#8FAEB5">10:00</text>
+<text x="232" y="340" font-size="26" font-weight="500" fill="#9DB6BC">„Zatwierdzamy wtorek.”</text>
+
+<circle cx="118" cy="398" r="8" fill="#EABF84"/>
+<text x="146" y="406" font-size="22" font-weight="700" fill="#EABF84">13:00</text>
+<text x="232" y="406" font-size="26" font-weight="600" fill="#FFFFFF">„Odwołujemy wtorek.”</text>
+<text x="232" y="438" font-size="21" font-weight="500" fill="#9FCEC9">Stan: wtorek odwołany  ·  podstawa: 13:00</text>
+
+<text x="118" y="478" font-size="20" font-weight="500" font-style="italic" fill="#8FAEB5" text-anchor="middle">albo</text>
+
+<circle cx="118" cy="514" r="8" fill="#0E2631" stroke="#EABF84" stroke-width="2.5"/>
+<text x="146" y="522" font-size="22" font-weight="700" fill="#EABF84">13:00</text>
+<text x="232" y="522" font-size="26" font-weight="600" fill="#FFFFFF">„Czy odwołujemy wtorek?”</text>
+<text x="232" y="554" font-size="21" font-weight="500" fill="#9FCEC9">Stan: wtorek potwierdzony  ·  podstawa: 10:00</text>
+
+<text x="850" y="292" font-size="20" font-weight="700" letter-spacing="2" fill="#8FAEB5">ZASADY POMIARU</text>
+<text x="850" y="340" font-size="24" font-weight="700" fill="#6DE6BA">1</text>
+<text x="888" y="340" font-size="23" font-weight="500" fill="#E6F2F1">Punkt za parę tylko wtedy, gdy oba stany</text>
+<text x="888" y="371" font-size="23" font-weight="500" fill="#E6F2F1">i obie podstawy są poprawne.</text>
+<text x="850" y="420" font-size="24" font-weight="700" fill="#6DE6BA">2</text>
+<text x="888" y="420" font-size="23" font-weight="500" fill="#E6F2F1">Ten sam odłożony zestaw po każdej zmianie,</text>
+<text x="888" y="451" font-size="23" font-weight="500" fill="#E6F2F1">oznaczony z góry przez człowieka.</text>
+<text x="850" y="500" font-size="24" font-weight="700" fill="#6DE6BA">3</text>
+<text x="888" y="500" font-size="23" font-weight="500" fill="#E6F2F1">Pary dobrane tak, by nie wystarczyło</text>
+<text x="888" y="531" font-size="23" font-weight="500" fill="#E6F2F1">pierwsze ani ostatnie trafienie.</text>
+
+<path d="M95 626 H1345" stroke="#35565E" stroke-width="1.5" fill="none"/>
+<text x="95" y="668" font-size="20" font-weight="700" letter-spacing="2" fill="#6DE6BA">DWA ETAPY</text>
+<text x="240" y="668" font-size="22" font-weight="600" fill="#FFFFFF">najpierw komplet wypowiedzi, potem rozstrzygnięcie ukryte w kolejnej ścieżce</text>
+<text x="1345" y="668" font-size="20" font-weight="500" fill="#B7CED4" text-anchor="end">osobno: rozumienie i szukanie</text>
+</svg>

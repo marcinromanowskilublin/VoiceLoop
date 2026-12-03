@@ -1,5 +1,12 @@
 """Warstwa sytuacji i dowodu — kontrakty, nie źródło akcji dla planera."""
 
+from .claims import (
+    ClaimCandidate,
+    ClaimStatus,
+    RevisionOutcome,
+    RevisionVerdict,
+    TemporalClaimV1,
+)
 from .evidence import (
     EvidenceItemV1,
     EvidenceSourceType,
@@ -27,11 +34,19 @@ from .state import (
     reduce_events,
     situation_action_ids,
 )
+from .verification import EvidencePurpose, EvidenceVerification, verify_evidence
 
 __all__ = [
+    "ClaimCandidate",
+    "ClaimStatus",
     "EvidenceItemV1",
+    "EvidencePurpose",
     "EvidenceSourceType",
     "EvidenceTrustClass",
+    "EvidenceVerification",
+    "RevisionOutcome",
+    "RevisionVerdict",
+    "TemporalClaimV1",
     "SituationActor",
     "SituationEvent",
     "SituationItemV1",
@@ -50,4 +65,5 @@ __all__ = [
     "evidence_has_action_plan",
     "reduce_events",
     "situation_action_ids",
+    "verify_evidence",
 ]
