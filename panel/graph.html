@@ -94,7 +94,11 @@
     .tile.speaker { border-color: var(--speaker); box-shadow: inset 3px 0 0 var(--speaker); }
     .tile.concept { border-color: var(--concept); box-shadow: inset 3px 0 0 var(--concept); }
     .tile.intention { border-color: var(--intention); box-shadow: inset 3px 0 0 var(--intention); }
+    .tile.temat { background: #1b2230; border-color: #c9d4e6; box-shadow: inset 3px 0 0 #c9d4e6; }
     .tile.selected { outline: 2px solid #fff; }
+    .detail .state { color: var(--text); }
+    .detail .quote { color: var(--muted); border-left: 2px solid var(--speaker); padding-left: 8px; }
+    .detail .source { color: var(--muted); font-size: 12px; }
     .empty-stage {
       position: absolute;
       left: 28px;
@@ -186,8 +190,13 @@
       logEl.prepend(line);
     }
 
+    function kindLabel(node) {
+      return node.attributes.rodzaj || kindName[node.kind] || node.kind;
+    }
+
     function badgeText(node) {
       const items = [];
+      if (node.attributes.zrodlo) return items;
       const link = node.attributes.lacznosc;
       if (link === "bez internetu") items.push("Offline");
       else if (link === "z internetem") items.push("Z internetem");
@@ -240,14 +249,16 @@
       for (const node of graph.nodes) {
         const tile = document.createElement("button");
         tile.type = "button";
-        tile.className = "tile " + node.kind + (node.id === state.selected ? " selected" : "");
+        tile.className = "tile " + node.kind
+          + (node.attributes.rodzaj === "temat" ? " temat" : "")
+          + (node.id === state.selected ? " selected" : "");
         tile.dataset.id = node.id;
         tile.style.left = node.position.x + "px";
         tile.style.top = node.position.y + "px";
         const title = document.createElement("strong");
         title.textContent = node.label;
         const kind = document.createElement("em");
-        kind.textContent = kindName[node.kind] || node.kind;
+        kind.textContent = kindLabel(node);
         tile.append(title, kind);
         for (const item of badgeText(node)) {
           const badge = document.createElement("span");
@@ -284,6 +295,8 @@
         line.setAttribute("y2", target.y);
         line.setAttribute("stroke", edge.emotion ? edgeColor.tone : (edgeColor[edge.kind] || "#889")) ;
         line.setAttribute("stroke-width", "2");
+        line.dataset.source = edge.source;
+        line.dataset.target = edge.target;
         edgesEl.append(line);
         if (edge.emotion) {
           const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
@@ -308,6 +321,11 @@
       for (const tile of nodesEl.querySelectorAll(".tile")) {
         tile.classList.toggle("selected", tile.dataset.id === id);
       }
+      for (const line of edgesEl.querySelectorAll("line")) {
+        const touches = line.dataset.source === id || line.dataset.target === id;
+        line.setAttribute("stroke-opacity", touches ? "1" : ".18");
+        line.setAttribute("stroke-width", touches ? "3" : "2");
+      }
       const graph = state.graph;
       const node = graph && graph.nodes.find((item) => item.id === id);
       detailEl.replaceChildren();
@@ -318,9 +336,29 @@
         return;
       }
       const title = document.createElement("p");
-      title.textContent = node.label + " · " + (kindName[node.kind] || node.kind);
+      title.textContent = node.label + " · " + kindLabel(node);
       detailEl.append(title);
-      if (!node.history.length) {
+      const fullState = [node.attributes.stan, node.attributes.stan_cd].filter(Boolean).join(" ");
+      if (fullState) {
+        const stateLine = document.createElement("p");
+        stateLine.className = "state";
+        stateLine.textContent = fullState;
+        detailEl.append(stateLine);
+      }
+      for (const key of Object.keys(node.attributes).filter((item) => item.startsWith("podstawa")).sort()) {
+        const lineNumber = node.attributes[key.replace("podstawa", "linia")];
+        const quote = document.createElement("p");
+        quote.className = "quote";
+        quote.textContent = "Podstawa" + (lineNumber ? " (linia " + lineNumber + ")" : "") + ": „" + node.attributes[key] + "”";
+        detailEl.append(quote);
+      }
+      if (node.attributes.zrodlo) {
+        const source = document.createElement("p");
+        source.className = "source";
+        source.textContent = "Źródło: " + node.attributes.zrodlo + ", tworzone automatycznie.";
+        detailEl.append(source);
+      }
+      if (!node.history.length && !node.attributes.zrodlo) {
         const same = document.createElement("p");
         same.textContent = "Ten kafelek nie był jeszcze korygowany.";
         detailEl.append(same);
@@ -454,6 +492,8 @@
       try {
         const session = await api("/api/v1/session");
         state.token = session.token;
+        const wanted = new URLSearchParams(window.location.search).get("meeting");
+        if (wanted) document.querySelector("#meeting").value = wanted;
         await load(meetingValue());
       } catch (error) {
         note(error.message, true);

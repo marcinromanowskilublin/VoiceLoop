@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="720" viewBox="0 0 1440 720" role="img" aria-labelledby="t d" font-family="Segoe UI,Arial,sans-serif">
+<title id="t">VoiceLoop Integrity, część 3 z 3: wyniki i ocena sensu</title>
+<desc id="d">Karta wyników, stan na 26 listopada 2026. Zestaw pytest: 1094 testy przechodzą, 10 pominiętych, rewizja 8bed10f. Recall@3 na pięciu rekordach syntetycznych: FTS, kaskada i tryb adaptacyjny 100 procent, RRF5 75 procent; to nie benchmark. Pary rozmów: każda z dwóch prostych reguł, pierwsze trafienie i ostatnie trafienie, rozstrzyga 1 z 2 par i zawodzi na innej parze; reguła rozstrzygająca nie ma jeszcze wyniku. Ocena: kierunek ma sens, bo błąd jest konkretny i da się go mierzyć; w tych próbach wyszukiwanie znajduje właściwe wypowiedzi, brakuje rozstrzygania, która obowiązuje. Nie wykazano jakości na prywatnej historii ani przewagi nad prostymi regułami.</desc>
+<defs>
+<linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#071E2A"/><stop offset=".55" stop-color="#0E2631"/><stop offset="1" stop-color="#153B38"/></linearGradient>
+<clipPath id="card"><rect width="1440" height="720" rx="32"/></clipPath>
+</defs>
+<g clip-path="url(#card)">
+<rect width="1440" height="720" fill="url(#bg)"/>
+<path d="M0 620 Q560 490 1440 650 L1440 720 H0Z" fill="#28625C" opacity=".13"/>
+</g>
+
+<text x="95" y="88" font-size="22" font-weight="700" letter-spacing="1.5" fill="#78DBC5">VOICELOOP  /  INTEGRITY</text>
+<text x="1345" y="88" font-size="22" font-weight="600" letter-spacing="1.5" fill="#8FAEB5" text-anchor="end">3 / 3  ·  WYNIKI</text>
+
+<text x="95" y="158" font-size="48" font-weight="700" fill="#FFFFFF">Fundament przechodzi testy.</text>
+<text x="95" y="216" font-size="48" font-weight="700" fill="#6DE6BA">Przewagi jeszcze nie zmierzono.</text>
+
+<text x="95" y="292" font-size="20" font-weight="700" letter-spacing="2" fill="#8FAEB5">STAN NA 26.11.2026</text>
+
+<text x="95" y="352" font-size="40" font-weight="700" fill="#6DE6BA">1094</text>
+<text x="250" y="340" font-size="23" font-weight="500" fill="#E6F2F1">testy regresji przechodzą, 10 pominiętych</text>
+<text x="250" y="369" font-size="20" font-weight="500" fill="#8FAEB5">cały zestaw pytest, rewizja 8bed10f</text>
+
+<text x="95" y="440" font-size="40" font-weight="700" fill="#6DE6BA">100%</text>
+<text x="250" y="428" font-size="23" font-weight="500" fill="#E6F2F1">Recall@3 dla FTS, kaskady i trybu adaptacyjnego</text>
+<text x="250" y="457" font-size="20" font-weight="500" fill="#8FAEB5">RRF5: 75%  ·  5 rekordów syntetycznych, nie benchmark</text>
+
+<text x="95" y="528" font-size="40" font-weight="700" fill="#EABF84">1 / 2</text>
+<text x="250" y="516" font-size="23" font-weight="500" fill="#E6F2F1">par przy każdej z dwóch prostych reguł</text>
+<text x="250" y="545" font-size="20" font-weight="500" fill="#8FAEB5">pierwsze i ostatnie trafienie zawodzą na różnych parach</text>
+<text x="250" y="573" font-size="20" font-weight="500" fill="#8FAEB5">reguła rozstrzygająca: jeszcze bez wyniku</text>
+
+<text x="850" y="292" font-size="20" font-weight="700" letter-spacing="2" fill="#8FAEB5">CZY TO MA SENS?</text>
+<text x="850" y="340" font-size="23" font-weight="600" fill="#FFFFFF">Tak, jako kierunek pracy: błąd jest konkretny</text>
+<text x="850" y="370" font-size="23" font-weight="600" fill="#FFFFFF">i da się go mierzyć.</text>
+<text x="850" y="418" font-size="23" font-weight="500" fill="#E6F2F1">W tych próbach wyszukiwanie znajduje właściwe</text>
+<text x="850" y="448" font-size="23" font-weight="500" fill="#E6F2F1">wypowiedzi. Brakuje rozstrzygania, która z nich</text>
+<text x="850" y="478" font-size="23" font-weight="500" fill="#E6F2F1">obowiązuje.</text>
+<text x="850" y="526" font-size="23" font-weight="500" fill="#E6F2F1">Czy VoiceLoop odpowiada lepiej niż proste</text>
+<text x="850" y="556" font-size="23" font-weight="500" fill="#E6F2F1">reguły, pokaże dopiero odłożony zestaw par.</text>
+
+<path d="M95 626 H1345" stroke="#35565E" stroke-width="1.5" fill="none"/>
+<text x="95" y="668" font-size="20" font-weight="700" letter-spacing="2" fill="#EABF84">NIE WYKAZANO</text>
+<text x="294" y="668" font-size="22" font-weight="600" fill="#FFFFFF">jakość na prywatnej historii  ·  przewaga nad prostymi regułami</text>
+<text x="1345" y="668" font-size="20" font-weight="500" fill="#B7CED4" text-anchor="end">dane syntetyczne</text>
+</svg>

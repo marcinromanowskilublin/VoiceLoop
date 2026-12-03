@@ -1,13 +1,18 @@
 import json
+import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from voiceloop import conversation_graph
 from voiceloop.conversation_graph import (
     ConversationGraphStore,
     GraphOp,
     GraphRejected,
+    GraphRetentionReport,
     Utterance,
     fold,
     stem,
@@ -217,6 +222,70 @@ def test_reopen_folds_the_same_graph(tmp_path) -> None:
     original = store.snapshot("trwale")
     reopened = ConversationGraphStore(path).snapshot("trwale")
     assert reopened == original
+
+
+def test_graph_retention_skips_legacy_and_active_meetings(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "graph.sqlite"
+    store = ConversationGraphStore(path)
+    start = datetime(2026, 9, 7, tzinfo=UTC)
+    current_write_time = start - timedelta(seconds=1)
+    monkeypatch.setattr(conversation_graph, "_now", lambda: current_write_time.isoformat())
+    _say(store, "legacy", "u1", "A", "Chcę zbudować aplikację")
+
+    current_write_time = start
+    legacy = _say(store, "legacy", "u2", "A", "Ma działać bez internetu")
+    expired = _say(store, "expired", "u1", "A", "Chcę zbudować aplikację")
+    active = _say(store, "active", "u1", "A", "Chcę zbudować aplikację")
+
+    current_write_time += timedelta(microseconds=1)
+    no_op = _say(store, "active", "u2", "A", "Dzięki. Pozdrawiam.")
+    assert no_op.operations == []
+    assert no_op.graph == active.graph
+
+    now = (start + timedelta(days=30)).astimezone(timezone(timedelta(hours=1)))
+    args = {"now": now, "retention_days": 30, "eligible_from": start}
+    preview = store.prune_expired_meetings(**args)
+    assert preview == GraphRetentionReport(1, expired.graph.event_count, 1, True)
+    assert store.snapshot("expired") == expired.graph
+
+    applied = store.prune_expired_meetings(**args, dry_run=False)
+    assert applied == GraphRetentionReport(1, expired.graph.event_count, 1, False)
+    reopened = ConversationGraphStore(path)
+    assert reopened.events("expired") == []
+    assert reopened.snapshot("expired").nodes == []
+    assert reopened.snapshot("active") == active.graph
+    assert reopened.snapshot("legacy") == legacy.graph
+    with closing(sqlite3.connect(path)) as conn:
+        rows = conn.execute("SELECT meeting_id, utterance_id FROM graph_utterances")
+        assert set(rows) == {("active", "u1"), ("active", "u2"), ("legacy", "u1"), ("legacy", "u2")}
+    assert reopened.prune_expired_meetings(**args, dry_run=False) == GraphRetentionReport(
+        0, 0, 0, False
+    )
+
+
+def test_graph_retention_rolls_back_both_tables_after_delete_failure(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "graph.sqlite"
+    store = ConversationGraphStore(path)
+    start = datetime(2026, 9, 7, tzinfo=UTC)
+    monkeypatch.setattr(conversation_graph, "_now", lambda: start.isoformat())
+    applied = _say(store, "meeting", "u1", "A", "Chcę zbudować aplikację")
+    with closing(sqlite3.connect(path)) as conn:
+        conn.execute(
+            """
+            CREATE TRIGGER reject_utterance_delete BEFORE DELETE ON graph_utterances
+            BEGIN
+                SELECT RAISE(ABORT, 'test delete failure');
+            END
+            """
+        )
+        conn.commit()
+    args = {"now": start + timedelta(days=30), "retention_days": 30, "eligible_from": start}
+    with pytest.raises(sqlite3.IntegrityError, match="test delete failure"):
+        store.prune_expired_meetings(**args, dry_run=False)
+    assert store.snapshot("meeting") == applied.graph
+    assert store.prune_expired_meetings(**args) == GraphRetentionReport(
+        1, applied.graph.event_count, 1, True
+    )
 
 
 def test_missing_speaker_is_rejected(tmp_path) -> None:
