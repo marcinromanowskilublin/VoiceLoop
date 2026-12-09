@@ -973,7 +973,9 @@ class ActionRegistry:
                     "additionalProperties": False,
                 },
                 risk=RiskLevel.MEDIUM,
-                confirmation_required=False,
+                # XType types into whichever window holds focus after the
+                # macro's fixed pause, not necessarily the new Notepad.
+                confirmation_required=True,
                 handler=self._create_note,
                 execution_layer=3,
                 routing_examples=(
@@ -1647,8 +1649,14 @@ class ActionRegistry:
         except ImportError as exc:
             raise RuntimeError(f"Brak zależności Windows do minimalizacji okien: {exc}") from exc
 
-        shell = win32com.client.Dispatch("Shell.Application")
-        shell.MinimizeAll()
+        import pythoncom
+
+        pythoncom.CoInitialize()
+        try:
+            shell = win32com.client.Dispatch("Shell.Application")
+            shell.MinimizeAll()
+        finally:
+            pythoncom.CoUninitialize()
         return "Zminimalizowałem wszystkie okna.", {"mode": "minimize_all"}
 
     @staticmethod

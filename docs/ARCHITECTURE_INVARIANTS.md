@@ -87,11 +87,13 @@ Capabilities żyją w `voiceloop_capabilities_v1`. Pamięć w `voiceloop_memory`
 
 **Kod.** `ActionRegistry._register`, `enforce_policy`. `CommandPlan.confirmation_required`. `CommandExecutor.submit` / `confirm`. Assembler: HIGH ⇒ confirmation.
 
-**Stan katalogu (20.09.2026).** 0 akcji `high`. Medium z confirmation:
+**Stan katalogu (08.12.2026).** 0 akcji `high`. Medium z confirmation:
 `open_shell_item`, `close_window_under_cursor`, `rename_under_cursor`,
-`write_active_notepad`, `paste_text_safe`, `run_uivision_macro`, `remember`,
-`remember_last_source`. `create_note` pozostaje medium bez zgody; nie mylić go
-z focus-bound `write_active_notepad`.
+`write_active_notepad`, `paste_text_safe`, `run_uivision_macro`, `create_note`,
+`remember`, `remember_last_source`. `create_note` wymaga zgody od 08.12.2026:
+makro UI.Vision po stałej pauzie wpisuje tekst (`XType`) w okno, które ma
+wtedy fokus, a nie gwarantuje, że jest to nowy Notatnik. Nie mylić go z
+focus-bound `write_active_notepad`.
 
 ---
 
@@ -119,13 +121,16 @@ Commitment Layer jest **EKSPERYMENTEM** (analiza tekstu, poza routingiem). Invar
 
 ## INV-09 — State mutation requires provenance
 
-**Zdanie.** Nie ma cichego zapisu „faktu” z LLM do SQLite jako stanu. Brak
-tabeli SQL `situation`. SituationState V1 to ledger zdarzeń + redukcja, nie
-CRUD UPDATE.
+**Zdanie.** Nie ma cichego zapisu „faktu” z LLM do SQLite jako stanu. Nie ma
+mutowalnej tabeli faktów sytuacji. SituationState V1 to ledger zdarzeń plus
+redukcja, nie CRUD UPDATE. Trwały zapis, gdy lokalny kod poda ścieżkę, to
+append-only `situation_events` i `situation_claim_events`. Retencja usuwa
+wyłącznie wiersze z `expires_at` w przeszłości i tylko przez jawny tor
+retencji. Wiersz bez terminu zostaje.
 
-**Kod.** `situation/state.py` (`SituationEvent`, `SituationStore.append_event`, `reduce_events`). `GET /api/v1/situation` jest read-only. Brak POST/PUT.
+**Kod.** `situation/state.py` (`SituationEvent`, `SituationStore.append_event`, `SituationStore.revise_claim`, `reduce_events`), `situation/persistence.py`, `situation/claims.py`. `GET /api/v1/situation` jest read-only. Brak POST/PUT. Domyślny proces aplikacji zostaje przy ledgerze w pamięci. SQLite nie jest wpięte w routing ani w planer.
 
-**Zamrożone.** Mutacja stanu tylko przez lokalny `append_event` z `EvidenceItemV1`. Planer nie używa snapshotu do `action_id`.
+**Zamrożone.** Mutacja stanu tylko przez lokalny `append_event` albo `revise_claim` z `EvidenceItemV1`. Planer nie używa snapshotu do `action_id`. Najnowszy zapis nie staje się prawdą tylko dlatego, że jest nowszy. Powtórzenie z tego samego źródła wiarygodności nie podnosi pewności.
 
 ---
 
@@ -173,6 +178,10 @@ aktorem zapisu.
 ## Testy
 
 Plik: `tests/test_architecture_invariants.py`.
+INV-09 weryfikuje schemat tymczasowego ledgeru i metody routera API.
+Testy `test_situation_persistence_v1.py` i `test_situation_claims_v1.py`
+sprawdzają na SQLite, że zwykłe `UPDATE` i `DELETE` na dziennikach są
+odrzucane, a jawna retencja usuwa wpisy z minionym terminem wygaśnięcia.
 
 Uruchomienie (z `listener/`, venv):
 

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,16 +8,20 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from voiceloop.executor import MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS
 from voiceloop.models import (
     CommandAccepted,
     CommandPlan,
     CommandStatus,
+    PlanStep,
     TranscriptEnvelopeV1,
 )
 from voiceloop.voice_conversation import (
     ConversationState,
     VoiceConversationCoordinator,
 )
+
+PRIVATE_TRANSCRIPTS_ENV = "VOICELOOP_PRIVATE_TRANSCRIPTS_JSONL"
 
 
 class TTSStub:
@@ -675,6 +680,100 @@ def test_pause_requires_confirmation_ignores_speech_and_resumes_by_voice() -> No
     asyncio.run(scenario())
 
 
+def test_stop_while_paused_still_interrupts_running_actions() -> None:
+    async def scenario() -> None:
+        assistant = AssistantStub()
+        coordinator = VoiceConversationCoordinator(
+            assistant=assistant,  # type: ignore[arg-type]
+            deepgram=DeepgramStub(),  # type: ignore[arg-type]
+            tts=TTSStub(),  # type: ignore[arg-type]
+            events=SimpleNamespace(publish=AsyncMock()),  # type: ignore[arg-type]
+            greeting="Cześć",
+            cooldown_ms=0,
+            barge_in_after_ms=10_000,
+        )
+        await coordinator.start_conversation()
+        await coordinator.handle_transcript(
+            "Przerwij działanie na 2 minuty",
+            confidence=0.99,
+        )
+        await coordinator.handle_transcript("Tak, potwierdzam.", confidence=0.99)
+        assert coordinator.state is ConversationState.PAUSED
+        assert assistant.interrupt_calls == 1
+
+        result = await coordinator.interrupt_speech()
+
+        assert result == {"status": "paused", "state": ConversationState.PAUSED.value}
+        assert coordinator.state is ConversationState.PAUSED
+        assert assistant.interrupt_calls == 2
+        await coordinator.hard_stop()
+
+    asyncio.run(scenario())
+
+
+def test_managed_turn_timeout_speaks_status_instead_of_waiting_forever() -> None:
+    class SlowExecutor:
+        def __init__(self) -> None:
+            self.timeouts: list[float | None] = []
+
+        async def wait_for_completion(self, request_id, *, timeout_seconds=None):
+            self.timeouts.append(timeout_seconds)
+            raise TimeoutError
+
+    class ManagedAssistant(AssistantStub):
+        def __init__(self) -> None:
+            super().__init__()
+            self.executor = SlowExecutor()
+            self.remembered: list[str] = []
+
+        async def handle(self, request):
+            self.handled.append((request.text or "", request.transcript_confidence))
+            return CommandAccepted(
+                request_id=request.request_id,
+                status=CommandStatus.QUEUED,
+                plan=CommandPlan(
+                    request_id=request.request_id,
+                    intent="task",
+                    response_text="Minimalizuję okna.",
+                    confidence=1.0,
+                    steps=[PlanStep(action_id="minimize_all_windows")],
+                ),
+            )
+
+        async def remember_managed_turn_result(
+            self,
+            *,
+            request_id: str,
+            user_text: str,
+            assistant_text: str,
+        ) -> None:
+            self.remembered.append(assistant_text)
+
+    async def scenario() -> None:
+        assistant = ManagedAssistant()
+        tts = TTSStub()
+        coordinator = VoiceConversationCoordinator(
+            assistant=assistant,  # type: ignore[arg-type]
+            deepgram=DeepgramStub(),  # type: ignore[arg-type]
+            tts=tts,  # type: ignore[arg-type]
+            events=SimpleNamespace(publish=AsyncMock()),  # type: ignore[arg-type]
+            greeting="Cześć",
+            cooldown_ms=0,
+            barge_in_after_ms=10_000,
+        )
+        await coordinator.start_conversation()
+
+        await coordinator.handle_transcript("minimalizuj okna", confidence=0.99)
+
+        timeout_message = "Polecenie nadal trwa. Wynik sprawdzisz w panelu."
+        assert assistant.executor.timeouts == [MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS]
+        assert tts.spoken[-1] == timeout_message
+        assert assistant.remembered == [timeout_message]
+        assert coordinator.state is ConversationState.LISTENING_ONCE
+
+    asyncio.run(scenario())
+
+
 def test_pause_confirmation_and_resume_keep_persistent_deepgram_transport() -> None:
     async def scenario() -> None:
         assistant = AssistantStub()
@@ -1028,17 +1127,14 @@ def test_hybrid_stable_interim_cuts_tts_and_pause_alias_is_immediate() -> None:
     asyncio.run(scenario())
 
 
+@pytest.mark.private_data
 def test_real_transcript_replay_preserves_first_words_in_hybrid_path() -> None:
-    path = (
-        Path(__file__).resolve().parents[1]
-        / "data"
-        / "corpus"
-        / "eval"
-        / "voice-v1"
-        / "transcripts-v1.jsonl"
-    )
+    raw = os.environ.get(PRIVATE_TRANSCRIPTS_ENV, "").strip()
+    if not raw:
+        pytest.skip(f"{PRIVATE_TRANSCRIPTS_ENV} not set")
+    path = Path(raw)
     if not path.is_file():
-        pytest.skip("Lokalny prywatny replay głosowy nie jest dostępny.")
+        pytest.skip(f"{PRIVATE_TRANSCRIPTS_ENV} does not point to a file")
     envelopes = [
         TranscriptEnvelopeV1.model_validate(json.loads(line)["envelope"])
         for line in path.read_text(encoding="utf-8").splitlines()

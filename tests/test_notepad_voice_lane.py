@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -9,7 +10,7 @@ import pytest
 from voiceloop.actions import ActionRegistry
 from voiceloop.assistant import AssistantService
 from voiceloop.events import EventBus
-from voiceloop.executor import CommandExecutor
+from voiceloop.executor import MANAGED_TURN_STILL_RUNNING_TEXT, CommandExecutor
 from voiceloop.memory import MemoryStore
 from voiceloop.models import (
     CommandAccepted,
@@ -469,6 +470,79 @@ async def test_assistant_confirm_and_duplicate_transcript(tmp_path, monkeypatch)
     assert written == ["VoiceLoop demo jeden"]
     assert "sprawdziłem odczyt" in (confirmed.plan.response_text or "").casefold()
     await executor.close()
+
+
+@pytest.mark.asyncio
+async def test_timed_out_voice_confirmation_does_not_repeat_the_prompt(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    store = MemoryStore(tmp_path / "memory.db")
+    await store.initialize()
+    registry = _registry(tmp_path, notepad_voice_lane=True)
+    monkeypatch.setattr(
+        "voiceloop.notepad_document.resolve_active_notepad",
+        lambda: _snapshot("stare"),
+    )
+    release = threading.Event()
+
+    def slow_write(text, *, expected=None, expected_source_text=None):
+        release.wait(5)
+        return (
+            "Zastąpiłem treść w Notatniku i sprawdziłem odczyt.",
+            {"verified": True, "verification": "matched", "actual_text": text},
+        )
+
+    monkeypatch.setattr("voiceloop.notepad_document.write_active_notepad", slow_write)
+    monkeypatch.setattr("voiceloop.assistant.MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS", 0.05)
+    executor = CommandExecutor(
+        memory=store,
+        actions=registry,
+        events=EventBus(),
+        queue_limit=4,
+    )
+    await executor.start()
+    try:
+        assistant = AssistantService(
+            memory=store,
+            events=EventBus(),
+            executor=executor,
+            n8n=SimpleNamespace(route=AsyncMock(return_value=None)),
+            model_router=SimpleNamespace(),
+            screen=object(),
+            tts=WindowsTTS(),
+            embeddings=None,
+            qdrant=None,
+            action_definitions=registry.definitions(),
+            dedupe_seconds=2.0,
+            vector_context_limit=0,
+            routing_v2=None,
+        )
+        first = await assistant.handle(
+            CommandRequest(
+                source=CommandSource.DEEPGRAM,
+                text="Wpisz w notatniku: VoiceLoop demo dwa",
+                transcript_confidence=0.99,
+                managed_voice_turn=True,
+            )
+        )
+        assert first.plan is not None
+        assert first.plan.confirmation_required is True
+
+        confirmed = await assistant.handle(
+            CommandRequest(
+                source=CommandSource.DEEPGRAM,
+                text="potwierdzam",
+                transcript_confidence=0.99,
+                managed_voice_turn=True,
+            )
+        )
+
+        assert confirmed.plan is not None
+        assert confirmed.plan.response_text == MANAGED_TURN_STILL_RUNNING_TEXT
+    finally:
+        release.set()
+        await executor.close()
 
 
 @pytest.mark.asyncio

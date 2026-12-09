@@ -10,6 +10,12 @@ from .memory import MemoryStore
 from .models import ActionResult, CommandPlan, CommandStatus, CommandView, utc_now
 
 CONFIRMATION_TTL_SECONDS = 300
+MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS = 180.0
+MANAGED_TURN_STILL_RUNNING_TEXT = "Polecenie nadal trwa. Wynik sprawdzisz w panelu."
+CLARIFICATION_NOT_CONFIRMABLE = (
+    "To polecenie wymaga doprecyzowania, a nie potwierdzenia. "
+    "Powiedz dokładnie, co mam zrobić."
+)
 
 
 class CommandExecutor:
@@ -120,6 +126,22 @@ class CommandExecutor:
 
             plan = self.pending_confirmation.pop(request_id, None)
             if plan is None:
+                if command.plan is not None and command.plan.requires_clarification:
+                    rejected = await self.memory.update_command(
+                        request_id,
+                        status=CommandStatus.REJECTED,
+                        error=CLARIFICATION_NOT_CONFIRMABLE,
+                    )
+                    self._resolve_completion(request_id, rejected)
+                    await self.events.publish(
+                        "command.completed",
+                        {
+                            "request_id": request_id,
+                            "status": CommandStatus.REJECTED.value,
+                            "error": CLARIFICATION_NOT_CONFIRMABLE,
+                        },
+                    )
+                    return rejected
                 if command.plan is None or not command.plan.steps:
                     return command
                 plan = command.plan
@@ -176,11 +198,12 @@ class CommandExecutor:
             if execution is not None:
                 execution.cancel()
                 if self._current_request_id is not None:
-                    await self.memory.update_command(
+                    command = await self.memory.update_command(
                         self._current_request_id,
                         status=CommandStatus.CANCELLED,
                         error="Wykonanie przerwane. Jeśli zapis już się rozpoczął, nie cofam go.",
                     )
+                    self._resolve_completion(self._current_request_id, command)
         if execution is not None:
             with suppress(asyncio.CancelledError):
                 await execution
@@ -203,6 +226,15 @@ class CommandExecutor:
         }:
             return command
         future = self._completion_future(request_id)
+        command = await self.memory.get_command(request_id)
+        if command is None or command.status in {
+            CommandStatus.SUCCEEDED,
+            CommandStatus.FAILED,
+            CommandStatus.CANCELLED,
+            CommandStatus.REJECTED,
+        }:
+            self._resolve_completion(request_id, command)
+            return command
         if timeout_seconds is None:
             return await asyncio.shield(future)
         return await asyncio.wait_for(
@@ -314,6 +346,7 @@ class CommandExecutor:
         async with self._state_lock:
             command = await self.memory.get_command(plan.request_id)
             if command is None or command.status is not CommandStatus.EXECUTING:
+                self._resolve_completion(plan.request_id, command)
                 return None
             updated = await self.memory.update_command(
                 plan.request_id,

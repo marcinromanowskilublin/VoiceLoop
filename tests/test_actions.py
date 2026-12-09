@@ -844,6 +844,26 @@ def test_remember_last_source_requires_confirmation(tmp_path) -> None:
     assert registry.has_action("remember_last_source")
 
 
+def test_create_note_requires_confirmation_because_macro_types_into_focus(tmp_path) -> None:
+    settings = Settings(voiceloop_data_dir=str(tmp_path))
+    registry = ActionRegistry(
+        settings,
+        MemoryStore(tmp_path / "voice.db"),
+        WindowsTTS(),
+    )
+
+    step = registry.enforce_policy(
+        PlanStep(
+            action_id="create_note",
+            args={"text": "kup mleko"},
+            confirmation_required=False,
+        )
+    )
+
+    assert step.risk is RiskLevel.MEDIUM
+    assert step.confirmation_required is True
+
+
 def test_safe_paste_action_requires_confirmation(tmp_path) -> None:
     settings = Settings(voiceloop_data_dir=str(tmp_path))
     registry = ActionRegistry(

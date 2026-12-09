@@ -12,6 +12,7 @@ from .assistant import AssistantService
 from .conversation_telemetry import ConversationTelemetry
 from .deepgram import DeepgramListener
 from .events import EventBus
+from .executor import MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS, MANAGED_TURN_STILL_RUNNING_TEXT
 from .models import CommandRequest, CommandSource, CommandStatus, TranscriptEnvelopeV1
 from .router import normalize_text
 from .tts import WindowsTTS
@@ -663,6 +664,7 @@ class VoiceConversationCoordinator:
             await self.assistant.interrupt(end_conversation=True)
             return {"status": "transcribe_only", "state": self.state.value}
         if self.state is ConversationState.PAUSED:
+            await self.assistant.interrupt(end_conversation=False)
             return {"status": "paused", "state": self.state.value}
         await self._cancel_barge_arm()
         self._interrupt_requested = True
@@ -913,9 +915,15 @@ class VoiceConversationCoordinator:
                 and not accepted.plan.requires_clarification
             )
             if managed_execution:
-                completed = await self.assistant.executor.wait_for_completion(
-                    accepted.request_id
-                )
+                timed_out = False
+                try:
+                    completed = await self.assistant.executor.wait_for_completion(
+                        accepted.request_id,
+                        timeout_seconds=MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS,
+                    )
+                except TimeoutError:
+                    completed = None
+                    timed_out = True
                 if self._interrupted(turn_id):
                     await self._resume_listening(continued=True, turn_id=turn_id)
                     return
@@ -928,7 +936,9 @@ class VoiceConversationCoordinator:
                     if completed is not None
                     else []
                 )
-                if result_messages:
+                if timed_out:
+                    spoken = MANAGED_TURN_STILL_RUNNING_TEXT
+                elif result_messages:
                     spoken = " ".join(dict.fromkeys(result_messages))[:2000]
                 elif completed is not None and completed.status is CommandStatus.FAILED:
                     detail = (completed.error or "").strip()

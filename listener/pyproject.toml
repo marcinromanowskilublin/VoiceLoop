@@ -8,6 +8,9 @@ requires-python = ">=3.11,<3.12"
 testpaths = ["../tests"]
 pythonpath = [".", ".."]
 asyncio_mode = "auto"
+markers = [
+    "private_data: opt-in tests that read local private recordings or transcripts",
+]
 
 [tool.ruff]
 line-length = 100

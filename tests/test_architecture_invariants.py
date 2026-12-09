@@ -7,9 +7,12 @@ from __future__ import annotations
 
 import ast
 import inspect
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
+from fastapi.routing import APIRoute
 
 from voiceloop.actions import ActionRegistry, ActionSpec
 from voiceloop.assistant import AssistantService
@@ -404,6 +407,7 @@ def test_inv06_high_risk_requires_human_confirmation(tmp_path) -> None:
         "rename_under_cursor",
         "paste_text_safe",
         "run_uivision_macro",
+        "create_note",
         "remember",
         "remember_last_source",
     } <= confirmed_medium
@@ -480,8 +484,7 @@ async def test_inv07_memory_is_retrieval_not_situation_or_commitment(tmp_path) -
     tables = _sqlite_tables(store)
     assert "memories" in tables
     assert "vector_memories" in tables
-    assert "situation" not in tables
-    assert "situation_state" not in tables
+    assert not {table for table in tables if table == "situation" or table.startswith("situation_")}
     settings = Settings(voiceloop_data_dir=str(tmp_path))
     assert settings.qdrant_collection == "voiceloop_memory"
     assert settings.qdrant_capability_collection == "voiceloop_capabilities_v1"
@@ -542,25 +545,36 @@ def test_inv08_commitment_evidence_is_not_situation_evidence() -> None:
 # --- INV-09 / INV-10 --------------------------------------------------------
 
 
-def test_inv09_situation_state_is_ledger_not_silent_sql_fact() -> None:
+def test_inv09_situation_state_is_ledger_not_silent_sql_fact(tmp_path) -> None:
+    from voiceloop.app import app
     from voiceloop.situation import SituationStateV1, SituationStore
 
     assert SituationStateV1.model_fields["schema_version"]
     assert not hasattr(SituationStore, "update_fact")
     assert hasattr(SituationStore, "append_event")
     assert hasattr(SituationStore, "snapshot")
-    table_mentions: list[str] = []
-    for path in _voiceloop_python_files():
-        text = path.read_text(encoding="utf-8")
-        if "CREATE TABLE" in text and "situation" in text.casefold():
-            table_mentions.append(str(path))
-    assert table_mentions == []
-    memory_source = (VOICELOOP_ROOT / "memory.py").read_text(encoding="utf-8")
-    assert "CREATE TABLE IF NOT EXISTS situation" not in memory_source
-    app_source = (VOICELOOP_ROOT / "app.py").read_text(encoding="utf-8")
-    assert '@app.get("/api/v1/situation"' in app_source
-    assert '@app.post("/api/v1/situation"' not in app_source
-    assert '@app.put("/api/v1/situation"' not in app_source
+    assert SituationStore().path is None
+
+    path = tmp_path / "situation.sqlite"
+    SituationStore(path)
+    with closing(sqlite3.connect(path)) as conn:
+        rows = conn.execute(
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'"
+        )
+        assert {name for (name,) in rows} == {
+            "situation_events",
+            "situation_claim_events",
+            "situation_meta",
+            "situation_retention_guard",
+        }
+
+    methods = {
+        method
+        for route in app.routes
+        if isinstance(route, APIRoute) and route.path.rstrip("/") == "/api/v1/situation"
+        for method in route.methods
+    }
+    assert methods == {"GET"}
 
 
 def test_inv10_planner_still_cannot_write_situation_state() -> None:

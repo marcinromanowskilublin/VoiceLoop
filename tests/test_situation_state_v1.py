@@ -153,6 +153,8 @@ def test_planner_modules_do_not_consume_situation_for_actions() -> None:
         assert "SituationStore" not in source
         assert "StateProposal" not in source
         assert "apply_state_proposal" not in source
+        assert "revise_claim" not in source
+        assert "apply_graph_observations" not in source
         assert "situation.snapshot" not in source
         assert not hasattr(module, "SituationState")
 

@@ -32,6 +32,7 @@
 - [Commitment Layer](COMMITMENT_LAYER.md) · [Evidence schema](EVIDENCE_V1.md)
 - [Situation State](SITUATION_STATE_V1.md) · [State Proposal](STATE_PROPOSAL_V1.md)
 - [Required human decisions](DO_WYKONANIA_PRZEZ_CZLOWIEKA.md)
+- [Low-cost model handoff and offline verification](LOW_COST_AUTONOMY.md)
 
 ## Visual library
 

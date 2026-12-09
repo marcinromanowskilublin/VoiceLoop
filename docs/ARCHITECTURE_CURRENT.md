@@ -51,7 +51,13 @@ Jawny model sytuacji i Context Timeline istnieją jako osobne kontrakty.
 - Wejście → `CommandRequest` → zapis SQLite + dedupe → STOP/pauza → tanie reguły → (opcjonalnie) n8n → plan LLM albo plan V1 → `enforce_policy` → jedna kolejka executora → `ActionResult`.
 - LLM zwraca `ProposedPlan`. Lokalny kod wiąże go do `CommandPlan`. Model nie wykonuje akcji i nie dostaje powłoki.
 - Allowlista: 44 `ActionSpec` w `listener/voiceloop/actions.py`. 0 akcji `high`.
-  9 `medium`, z czego 8 wymaga potwierdzenia.
+  9 `medium`, wszystkie wymagają potwierdzenia.
+- Retencja prywatnych danych działa domyślnie i trwale kasuje
+  (`PRIVATE_DATA_PRUNE_ENABLED=true`, `PRIVATE_DATA_PRUNE_DRY_RUN=false`): po
+  `PRIVATE_DATA_ROLLOUT_GRACE_DAYS` (domyślnie 7) od włączenia trybu
+  destrukcyjnego worker usuwa wygasłe rekordy SQLite, zarządzane i osierocone
+  pliki audio oraz wygasłe wektory Qdrant (kolekcja główna, shadow, epizody).
+  `PRIVATE_DATA_PRUNE_DRY_RUN=true` zostawia tylko raport.
 - `windows_shell.py` = UIA pulpitu i Eksploratora. To nie jest spawn `cmd` / PowerShell dla LLM.
 - Pamięć planera i domyślny recall łączą role SQL i Qdrant opisane jako A/B/C
   poniżej. Osobna ścieżka Context Timeline korzysta z FTS5/BM25 i czasu.
@@ -74,7 +80,7 @@ Jawny model sytuacji i Context Timeline istnieją jako osobne kontrakty.
 - Shadow Qdrant (`qdrant_memory_next_collection`) i kalibracja V2 (`routing_v2_calibration_mode=off`) — pomiar, nie sterowanie.
 - Kaskada 2+2+1 na pięciu istniejących osiach pamięci: `CONTEXT_CASCADE_SHADOW_ENABLED=false`. Mierzy obok odpowiedzi i nie zmienia `ContextPack`. Czas zostaje w SQL. Pełny opis granic i praca człowieka: [`KASKADA_BEZPIECZENSTWO.md`](KASKADA_BEZPIECZENSTWO.md).
 - `EvidenceItemV1` (`situation/evidence.py`) — kontrakt dowodu; nie jest commitment `EvidenceItem` i nie wiąże akcji.
-- `SituationStateV1` — ledger in-memory + `GET /api/v1/situation`. Planer nie czyta go jako intencji. LLM nie pisze. Brak tabeli SQL `situation`.
+- `SituationStateV1` — ledger + `GET /api/v1/situation`. Planer nie czyta go jako intencji. LLM nie pisze. Opcjonalny SQLite (`SituationStore(path)`) jest append-only i nie jest wpięty w routing; domyślny proces zostaje w pamięci. Brak mutowalnej tabeli faktów i brak POST/PUT.
 - `StateProposal` (`situation/proposal.py`) — model może proponować (`propose_fact` + `evidence_refs`). Lokalne `StatePolicy` + `StateReducer` decydują i wołają `append_event(actor=local_code)`. **Nie** wpięte w planer / `assistant.py`. Tylko testy / przyszły shadow.
 - Context Timeline V1: lokalne tabele zdarzeń/epizodów, FTS5, jawne adaptery
   Screenpipe, spotkań, dokumentów i projektów, migracja pamięci SQL, sampler
@@ -90,7 +96,9 @@ Jawny model sytuacji i Context Timeline istnieją jako osobne kontrakty.
 - Wpięcie `SituationStateV1` w routing / executor jako źródło akcji — **zakazane**.
 - Etapy wektorowe i temporalne commitmentów (schema ma sloty, kod ich nie wypełnia).
 - Live Routing V2 po quality gate z liczbami.
-- Automatyczny prune wektorów (`VECTOR_MEMORY_PRUNE_ENABLED=false`).
+- Osobna pętla przycinania pamięci Screenpipe (`VECTOR_MEMORY_PRUNE_ENABLED=false`).
+  Nie dotyczy workera retencji z sekcji DZIAŁA, który usuwa wygasłe wektory
+  niezależnie od tej flagi.
 - Background ingest/foreground/prune Context Timeline oraz produkcyjny quality
   gate na prywatnym gold secie. Adaptery dokumentów, projektów, migracji
   pamięci i porównania shadow są jawne. Dokumenty, migracja i porównanie mają
@@ -306,7 +314,9 @@ aktywnego Notatnika. To nie jest nowa akcja z LLM.
 `describe_recent_activity`, `create_note`, `run_uivision_macro`, `remember`,
 `remember_last_source`, `recall`, `list_capabilities`, `speak_text`.
 
-Potwierdzenie (medium): `open_shell_item`, `close_window_under_cursor`, `rename_under_cursor`, `paste_text_safe`, `run_uivision_macro`, `remember`, `remember_last_source`. `create_note` jest medium bez zgody. High = 0.
+Potwierdzenie (medium): `open_shell_item`, `close_window_under_cursor`, `rename_under_cursor`, `paste_text_safe`, `run_uivision_macro`, `create_note`, `remember`, `remember_last_source`. `create_note` wymaga zgody, bo makro wpisuje tekst w okno z fokusem. High = 0.
+
+Plan z `requires_clarification` nigdy nie wykonuje kroków przez `confirm()`: executor odrzuca go (`rejected`), a głosowe „potwierdzam” go pomija. STOP z API działa także w stanie pauzy rozmowy.
 
 `open_url` tylko http(s). `open_folder` / `open_app` = enum, nie dowolna ścieżka. UI.Vision = bazowa nazwa `.json` w runtime `macros`.
 
@@ -319,7 +329,8 @@ Potwierdzenie (medium): `open_shell_item`, `close_window_under_cursor`, `rename_
 - `submit`: `bind_execution_targets` → `enforce_policy` na każdym kroku → clarification / puste kroki / pending confirmation / enqueue.
 - `CONFIRMATION_TTL_SECONDS = 300`. Po restarcie plan można odtworzyć z SQLite; zgoda wygasa.
 - Zależności: krok pomijany, gdy `depends_on` nie jest w `successful_steps`. Pierwszy `ActionResult.success=false` kończy plan jako `failed`.
-- `stop_all()`: anuluje pending confirmation, opróżnia kolejkę, cancel bieżącego taska, `actions.stop()`, event `stop`.
+- `stop_all()`: anuluje pending confirmation, opróżnia kolejkę, cancel bieżącego taska (i zwalnia jego `wait_for_completion`), `actions.stop()`, event `stop`.
+- Tura głosowa i głosowe „potwierdzam” czekają na wynik najwyżej `MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS = 180`; potem asystent mówi, że polecenie nadal trwa, a wynik zostaje w panelu.
 - Statusy: `received` → `planning` → `awaiting_confirmation` | `queued` → `executing` → `succeeded`. Końce: `failed`, `cancelled`, `rejected`.
 
 `SituationStateV1` jest ledgerem read-only. Executor wykonuje już zwalidowany `CommandPlan` i nie czyta tego stanu.

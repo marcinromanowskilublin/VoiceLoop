@@ -42,8 +42,9 @@ export XDG_RUNTIME_DIR=/run/user/$(id -u)
   ../scripts/calibration-phrases/server.py
 ./.venv/bin/python -m pytest -c pyproject.toml -q
 ```
-Use the latest local/CI run as the baseline. The intentional private-data replay
-remains skipped when local transcripts are absent.
+Use the latest local/CI run as the baseline. The `private_data` replays stay
+skipped unless `VOICELOOP_PRIVATE_RECORDINGS_DB` or
+`VOICELOOP_PRIVATE_TRANSCRIPTS_JSONL` points to a local file.
 
 ### Run the core app
 ```bash

@@ -18,7 +18,7 @@ import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 
@@ -229,6 +229,16 @@ class _StoredEvent:
     speaker_id: str
     op: GraphOp
     created_at: str
+
+
+@dataclass(frozen=True)
+class GraphRetentionReport:
+    """Counts of eligible (dry run) or removed (apply) records, never their contents."""
+
+    meetings: int
+    events: int
+    utterances: int
+    dry_run: bool
 
 
 def fold(text: str) -> str:
@@ -1046,6 +1056,61 @@ class ConversationGraphStore:
             }
             for event in loaded
         ]
+
+    def prune_expired_meetings(
+        self,
+        *,
+        now: datetime,
+        retention_days: int,
+        eligible_from: datetime,
+        dry_run: bool = True,
+    ) -> GraphRetentionReport:
+        """Prune whole graphs by inactivity, excluding meetings predating the policy.
+
+        A later operation can depend on an older one, so pruning part of a graph
+        would break replay. Even a new utterance with no graph operations counts
+        as activity. This is intentionally not called by the live retention worker.
+        """
+
+        if type(retention_days) is not int or not 1 <= retention_days <= 3650:
+            raise ValueError("graph retention_days must be an integer in [1, 3650]")
+        if any(value.utcoffset() is None for value in (now, eligible_from)):
+            raise ValueError("graph retention times must be timezone-aware")
+        if not isinstance(dry_run, bool):
+            raise ValueError("graph retention dry_run must be a bool")
+        # Match the UTC ISO representation used by the graph writer.
+        cutoff = (now.astimezone(UTC) - timedelta(days=retention_days)).isoformat()
+        start = eligible_from.astimezone(UTC).isoformat()
+        with self._lock, self._connect() as conn:
+            if not dry_run:
+                # Another store (or process) must not append between this check and deletion.
+                conn.execute("BEGIN IMMEDIATE")
+            rows = conn.execute(
+                """
+                WITH writes AS (
+                    SELECT meeting_id, created_at, 1 AS events, 0 AS utterances
+                    FROM graph_events
+                    UNION ALL
+                    SELECT meeting_id, created_at, 0 AS events, 1 AS utterances
+                    FROM graph_utterances
+                )
+                SELECT meeting_id, SUM(events) AS events, SUM(utterances) AS utterances
+                FROM writes
+                GROUP BY meeting_id
+                HAVING MIN(created_at) >= ? AND MAX(created_at) <= ?
+                """,
+                (start, cutoff),
+            ).fetchall()
+            if not dry_run:
+                keys = [(row["meeting_id"],) for row in rows]
+                conn.executemany("DELETE FROM graph_events WHERE meeting_id = ?", keys)
+                conn.executemany("DELETE FROM graph_utterances WHERE meeting_id = ?", keys)
+        return GraphRetentionReport(
+            meetings=len(rows),
+            events=sum(row["events"] for row in rows),
+            utterances=sum(row["utterances"] for row in rows),
+            dry_run=dry_run,
+        )
 
     def apply_utterance(self, utterance: Utterance) -> AppliedUtterance:
         _check_meeting_id(utterance.meeting_id)
