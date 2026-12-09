@@ -11,6 +11,7 @@ from .models import ActionResult, CommandPlan, CommandStatus, CommandView, utc_n
 
 CONFIRMATION_TTL_SECONDS = 300
 MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS = 180.0
+MANAGED_TURN_STILL_RUNNING_TEXT = "Polecenie nadal trwa. Wynik sprawdzisz w panelu."
 CLARIFICATION_NOT_CONFIRMABLE = (
     "To polecenie wymaga doprecyzowania, a nie potwierdzenia. "
     "Powiedz dokładnie, co mam zrobić."

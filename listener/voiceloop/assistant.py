@@ -16,7 +16,11 @@ from .context.review import live_screen_item, question_is_deictic
 from .conversation_telemetry import ConversationTelemetry
 from .embeddings import EmbeddingUnavailableError, OpenAICompatibleEmbeddingClient
 from .events import EventBus
-from .executor import MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS, CommandExecutor
+from .executor import (
+    MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS,
+    MANAGED_TURN_STILL_RUNNING_TEXT,
+    CommandExecutor,
+)
 from .knowledge_tools import KnowledgeToolOrchestrator
 from .memory import MemoryStore
 from .memory_vectorization import (
@@ -1191,11 +1195,12 @@ class AssistantService:
                 )
 
         command = await self.executor.confirm(pending_id)
+        running = {CommandStatus.QUEUED, CommandStatus.EXECUTING, CommandStatus.RECEIVED}
+        still_running = False
         if (
             request.managed_voice_turn
             and command is not None
-            and command.status
-            in {CommandStatus.QUEUED, CommandStatus.EXECUTING, CommandStatus.RECEIVED}
+            and command.status in running
         ):
             waiter = getattr(self.executor, "wait_for_completion", None)
             if callable(waiter):
@@ -1206,7 +1211,12 @@ class AssistantService:
                     )
                 except TimeoutError:
                     command = await self.memory.get_command(pending_id)
-        result_text = self._confirmation_result_text(command)
+                    still_running = command is not None and command.status in running
+        result_text = (
+            MANAGED_TURN_STILL_RUNNING_TEXT
+            if still_running
+            else self._confirmation_result_text(command)
+        )
         plan = CommandPlan(
             request_id=request.request_id,
             intent="voice_confirmation",

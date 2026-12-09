@@ -12,7 +12,7 @@ from .assistant import AssistantService
 from .conversation_telemetry import ConversationTelemetry
 from .deepgram import DeepgramListener
 from .events import EventBus
-from .executor import MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS
+from .executor import MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS, MANAGED_TURN_STILL_RUNNING_TEXT
 from .models import CommandRequest, CommandSource, CommandStatus, TranscriptEnvelopeV1
 from .router import normalize_text
 from .tts import WindowsTTS
@@ -937,7 +937,7 @@ class VoiceConversationCoordinator:
                     else []
                 )
                 if timed_out:
-                    spoken = "Polecenie nadal trwa. Wynik sprawdzisz w panelu."
+                    spoken = MANAGED_TURN_STILL_RUNNING_TEXT
                 elif result_messages:
                     spoken = " ".join(dict.fromkeys(result_messages))[:2000]
                 elif completed is not None and completed.status is CommandStatus.FAILED:

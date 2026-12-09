@@ -440,9 +440,8 @@ def _apply(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) -> None
         _confirm(state, event)
         return
     if event.verdict is RevisionVerdict.CORRECTION:
-        if event.previous_claim_id and event.previous_claim_id in state:
-            prior = state[event.previous_claim_id]
-            state[event.previous_claim_id] = prior.model_copy(
+        for claim_id in _replaced_by(state, event):
+            state[claim_id] = state[claim_id].model_copy(
                 update={"status": ClaimStatus.SUPERSEDED}
             )
         _insert_new(state, event, ClaimStatus.ACTIVE)
@@ -451,14 +450,54 @@ def _apply(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) -> None
         _contradict(state, event)
 
 
+def _replaced_by(
+    state: dict[str, TemporalClaimV1],
+    event: ClaimRevisionEvent,
+) -> list[str]:
+    """Korekta zastępuje każde żywe twierdzenie o podmiocie, które unieważnia.
+
+    Zdarzenie zapisuje tylko jednego poprzednika, więc resztę wyznacza replay.
+    """
+
+    subject = normalize_claim_text(event.subject)
+    content = normalize_claim_text(event.content)
+    rank = _trust_rank(event.evidence.trust_class)
+    replaced: list[str] = []
+    if event.previous_claim_id and event.previous_claim_id in state:
+        replaced.append(event.previous_claim_id)
+    for claim in state.values():
+        if (
+            claim.claim_id in replaced
+            or claim.status is ClaimStatus.SUPERSEDED
+            or normalize_claim_text(claim.subject) != subject
+            or normalize_claim_text(claim.content) == content
+        ):
+            continue
+        if _overlaps(claim.valid_from, claim.valid_until, event.valid_from, event.valid_until):
+            if _claim_rank(claim) < rank:
+                replaced.append(claim.claim_id)
+        elif _starts_after(event.valid_from, claim.valid_until):
+            replaced.append(claim.claim_id)
+    return replaced
+
+
 def _insert_new(
     state: dict[str, TemporalClaimV1],
     event: ClaimRevisionEvent,
     status: ClaimStatus,
 ) -> None:
-    if event.claim_id in state:
+    support = _support(event)
+    current = state.get(event.claim_id)
+    if current is None:
+        state[event.claim_id] = _fresh(event, status=status, supports=(support,))
         return
-    state[event.claim_id] = _fresh(event, status=status, supports=(_support(event),))
+    if current.status is not ClaimStatus.SUPERSEDED:
+        return
+    state[event.claim_id] = _with_supports(
+        current.model_copy(update={"conflict_ids": event.conflicts_with}),
+        _add_support(current.supports, support),
+        status=status,
+    )
 
 
 def _confirm(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) -> None:
@@ -481,6 +520,12 @@ def _contradict(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) ->
     current = state.get(event.claim_id)
     if current is None:
         current = _fresh(event, status=ClaimStatus.CONTRADICTED, supports=(support,))
+    else:
+        current = _with_supports(
+            current,
+            _add_support(current.supports, support),
+            status=current.status,
+        )
     conflicts = tuple(dict.fromkeys((*current.conflict_ids, *event.conflicts_with)))
     state[event.claim_id] = current.model_copy(
         update={"status": ClaimStatus.CONTRADICTED, "conflict_ids": conflicts}
@@ -515,6 +560,15 @@ def _fresh(
         conflict_ids=event.conflicts_with,
     )
     return _with_supports(claim, supports, status=status)
+
+
+def _add_support(
+    supports: tuple[ClaimSupport, ...],
+    support: ClaimSupport,
+) -> tuple[ClaimSupport, ...]:
+    if any(item.source_key == support.source_key for item in supports):
+        return supports
+    return (*supports, support)
 
 
 def _support(event: ClaimRevisionEvent) -> ClaimSupport:

@@ -299,6 +299,129 @@ def test_stronger_trust_may_correct_overlapping_claim(tmp_path, persistent: bool
     assert store.claims(now=NOW)[0].status is ClaimStatus.SUPERSEDED
 
 
+def _correct_to_not_running(store: SituationStore) -> None:
+    store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            source_id="user:correction",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_stronger_evidence_restores_a_superseded_claim(tmp_path, persistent: bool) -> None:
+    store = _store(tmp_path, persistent)
+    original = store.revise_claim(_candidate(proposition="serwer działa"), now=NOW)
+    _correct_to_not_running(store)
+
+    restored = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="monitoring",
+            source_id="healthcheck",
+            trust=EvidenceTrustClass.AUTHORITATIVE,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+
+    assert restored.verdict is RevisionVerdict.CORRECTION
+    assert restored.claim is not None
+    assert restored.claim.claim_id == original.claim.claim_id
+    assert restored.claim.status is ClaimStatus.ACTIVE
+    assert "healthcheck" in restored.claim.source_ids
+    assert [item.content for item in store.active_claims(now=NOW)] == ["serwer działa"]
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_contradiction_of_a_correction_keeps_the_new_support(tmp_path, persistent: bool) -> None:
+    store = _store(tmp_path, persistent)
+    store.revise_claim(_candidate(proposition="serwer działa"), now=NOW)
+    _correct_to_not_running(store)
+
+    disputed = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="anna",
+            source_id="u-anna",
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+
+    assert disputed.verdict is RevisionVerdict.CONTRADICTION
+    assert disputed.claim is not None
+    assert disputed.claim.status is ClaimStatus.CONTRADICTED
+    assert "u-anna" in disputed.claim.source_ids
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_stronger_correction_supersedes_every_contradicted_claim(
+    tmp_path,
+    persistent: bool,
+) -> None:
+    store = _store(tmp_path, persistent)
+    store.revise_claim(_candidate(proposition="serwer działa"), now=NOW)
+    store.revise_claim(
+        _candidate(proposition="serwer nie działa", speaker="anna", source_id="u-anna"),
+        now=NOW,
+    )
+
+    corrected = store.revise_claim(
+        _candidate(
+            proposition="serwer jest w konserwacji",
+            source_id="user:correction",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+
+    assert corrected.verdict is RevisionVerdict.CORRECTION
+    assert {item.content: item.status for item in store.claims(now=NOW)} == {
+        "serwer działa": ClaimStatus.SUPERSEDED,
+        "serwer nie działa": ClaimStatus.SUPERSEDED,
+        "serwer jest w konserwacji": ClaimStatus.ACTIVE,
+    }
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_later_interval_supersedes_every_contradicted_claim(tmp_path, persistent: bool) -> None:
+    store = _store(tmp_path, persistent)
+    for proposition, speaker in (("serwer działa", "jan"), ("serwer nie działa", "anna")):
+        store.revise_claim(
+            _candidate(
+                proposition=proposition,
+                speaker=speaker,
+                source_id=f"u-{speaker}",
+                valid_from=MONDAY,
+                valid_until=WEDNESDAY,
+            ),
+            now=NOW,
+        )
+
+    corrected = store.revise_claim(
+        _candidate(
+            proposition="serwer jest w konserwacji",
+            source_id="u-later",
+            valid_from=WEDNESDAY,
+            valid_until=FRIDAY,
+            learned_at=FRIDAY,
+        ),
+        now=NOW,
+    )
+
+    assert corrected.verdict is RevisionVerdict.CORRECTION
+    assert {item.content: item.status for item in store.claims(now=NOW)} == {
+        "serwer działa": ClaimStatus.SUPERSEDED,
+        "serwer nie działa": ClaimStatus.SUPERSEDED,
+        "serwer jest w konserwacji": ClaimStatus.ACTIVE,
+    }
+
+
 def test_late_report_about_an_earlier_interval_is_stale(tmp_path) -> None:
     store = SituationStore(tmp_path / "stale.sqlite")
     current = store.revise_claim(
