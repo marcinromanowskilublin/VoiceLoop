@@ -93,6 +93,13 @@ def test_local_http_panel_record_and_cross_origin_boundary(tmp_path):
     assert bad_origin.status_code == 403
 
 
+def test_recording_start_is_guarded_before_the_microphone_prompt():
+    html = (SCRIPTS / "calibration-phrases" / "minimalizuj.html").read_text(encoding="utf-8")
+    start = html.index("async function start(){")
+    assert html.index("busy=true", start) < html.index("getUserMedia", start)
+    assert 'busy=false;buttons(false);status("Błąd mikrofonu' in html
+
+
 def test_explicit_execution_bridge_never_runs_without_confirmation(monkeypatch):
     calls = []
 

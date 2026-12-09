@@ -50,6 +50,7 @@ function encodeMeta(m){const bytes=new TextEncoder().encode(JSON.stringify(m));l
 async function api(path,method="GET",body){const r=await fetch(path,{method,headers:body?{"Content-Type":"application/json"}:{},body:body?JSON.stringify(body):undefined});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||"HTTP "+r.status);return d}
 async function start(){
 if(rec||busy)return;
+busy=true;buttons(false);
 try{
 stream=await navigator.mediaDevices.getUserMedia({audio:true});
 const types=["audio/webm;codecs=opus","audio/webm","audio/ogg;codecs=opus"];const mime=types.find(t=>MediaRecorder.isTypeSupported(t));
@@ -65,11 +66,11 @@ file=data.take.file;
 if(objectURL)URL.revokeObjectURL(objectURL);objectURL=URL.createObjectURL(blob);$("audio").src=objectURL;$("audio").hidden=false;
 status("Zapisano "+file+". Uzupełnij transkrypcję i zapisz porównanie.");
 }catch(e){status("Błąd: "+e.message)}finally{rec=null;busy=false;cleanup();buttons(false)}};
-rec.start(250);started=Date.now();buttons(true);status("Nagrywam. Spacja zatrzymuje.");
+rec.start(250);started=Date.now();busy=false;buttons(true);status("Nagrywam. Spacja zatrzymuje.");
 context=new AudioContext();let source=context.createMediaStreamSource(stream);let analyser=context.createAnalyser();source.connect(analyser);analyser.fftSize=1024;let buf=new Float32Array(1024);
 timer=setInterval(()=>{analyser.getFloatTimeDomainData(buf);let sum=0;for(let v of buf)sum+=v*v;$("fill").style.width=Math.min(100,Math.round(Math.sqrt(sum/buf.length)*950))+"%"},90);
 if($("stt").checked){const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;if(Speech){recognition=new Speech();recognition.lang="pl-PL";recognition.onresult=e=>{$("heard").value=e.results[e.results.length-1][0].transcript};recognition.onerror=e=>status("STT: "+e.error+" — możesz wpisać tekst ręcznie.");try{recognition.start()}catch(e){status("STT niedostępne: "+e.message)}}else status("Przeglądarka nie udostępnia STT. Wpisz transkrypcję ręcznie.")}
-}catch(e){cleanup();rec=null;buttons(false);status("Błąd mikrofonu: "+e.message)}
+}catch(e){cleanup();rec=null;busy=false;buttons(false);status("Błąd mikrofonu: "+e.message)}
 }
 function stop(){if(!rec||stopping)return;stopping=true;try{rec.stop()}catch(e){status("Błąd: "+e.message)}if(recognition){try{recognition.stop()}catch{}recognition=null}}
 $("start").onclick=start;$("stop").onclick=stop;$("finish").onclick=()=>{if(rec)stop();status("Sesja zakończona. Zapisz ostatnią różnicę, jeśli jeszcze tego nie zrobiłeś.")};

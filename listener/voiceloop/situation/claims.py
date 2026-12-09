@@ -493,9 +493,16 @@ def _insert_new(
         return
     if current.status is not ClaimStatus.SUPERSEDED:
         return
+    lineage = (
+        event.previous_claim_id
+        if event.previous_claim_id not in (None, event.claim_id)
+        else current.previous_claim_id
+    )
     state[event.claim_id] = _with_supports(
-        current.model_copy(update={"conflict_ids": event.conflicts_with}),
-        _add_support(current.supports, support),
+        current.model_copy(
+            update={"previous_claim_id": lineage, "conflict_ids": event.conflicts_with}
+        ),
+        _merge_support(current.supports, support),
         status=status,
     )
 
@@ -523,17 +530,27 @@ def _contradict(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) ->
     else:
         current = _with_supports(
             current,
-            _add_support(current.supports, support),
+            _merge_support(current.supports, support),
             status=current.status,
         )
-    conflicts = tuple(dict.fromkeys((*current.conflict_ids, *event.conflicts_with)))
-    state[event.claim_id] = current.model_copy(
-        update={"status": ClaimStatus.CONTRADICTED, "conflict_ids": conflicts}
+    live_conflicts = tuple(
+        other_id for other_id in event.conflicts_with if other_id in state
     )
-    for other_id in event.conflicts_with:
-        other = state.get(other_id)
-        if other is None:
-            continue
+    conflicts = tuple(
+        dict.fromkeys(
+            claim_id
+            for claim_id in (*current.conflict_ids, *live_conflicts)
+            if claim_id in state
+        )
+    )
+    state[event.claim_id] = current.model_copy(
+        update={
+            "status": ClaimStatus.CONTRADICTED if conflicts else ClaimStatus.ACTIVE,
+            "conflict_ids": conflicts,
+        }
+    )
+    for other_id in live_conflicts:
+        other = state[other_id]
         merged = tuple(dict.fromkeys((*other.conflict_ids, event.claim_id)))
         state[other_id] = other.model_copy(
             update={"status": ClaimStatus.CONTRADICTED, "conflict_ids": merged}
@@ -562,12 +579,18 @@ def _fresh(
     return _with_supports(claim, supports, status=status)
 
 
-def _add_support(
+def _merge_support(
     supports: tuple[ClaimSupport, ...],
     support: ClaimSupport,
 ) -> tuple[ClaimSupport, ...]:
-    if any(item.source_key == support.source_key for item in supports):
-        return supports
+    """Źródło liczy się raz; jego mocniejszy dowód zastępuje słabszy."""
+
+    for index, item in enumerate(supports):
+        if item.source_key != support.source_key:
+            continue
+        if _trust_rank(support.trust_class) <= _trust_rank(item.trust_class):
+            return supports
+        return (*supports[:index], support, *supports[index + 1 :])
     return (*supports, support)
 
 

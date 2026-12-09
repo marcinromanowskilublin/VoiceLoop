@@ -337,6 +337,72 @@ def test_stronger_evidence_restores_a_superseded_claim(tmp_path, persistent: boo
 
 
 @pytest.mark.parametrize("persistent", [False, True])
+def test_same_source_restores_a_claim_with_its_stronger_evidence(
+    tmp_path,
+    persistent: bool,
+) -> None:
+    store = _store(tmp_path, persistent)
+    store.revise_claim(_candidate(proposition="serwer działa"), now=NOW)
+    correction = store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="anna",
+            source_id="user:anna",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+
+    restored = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            source_id="healthcheck",
+            trust=EvidenceTrustClass.AUTHORITATIVE,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+
+    assert restored.claim is not None
+    assert [item.trust_class for item in restored.claim.supports] == [
+        EvidenceTrustClass.AUTHORITATIVE
+    ]
+    assert restored.claim.previous_claim_id == correction.claim.claim_id
+    challenged = store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="ola",
+            source_id="user:ola",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert challenged.verdict is RevisionVerdict.CONTRADICTION
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_contradiction_clears_when_the_conflicting_evidence_expires(
+    tmp_path,
+    persistent: bool,
+) -> None:
+    store = _store(tmp_path, persistent)
+    store.revise_claim(_candidate(proposition="serwer działa", expires_at=MONDAY), now=NOW)
+    store.revise_claim(
+        _candidate(proposition="serwer nie działa", speaker="anna", source_id="u-anna"),
+        now=NOW,
+    )
+    assert {item.status for item in store.claims(now=NOW)} == {ClaimStatus.CONTRADICTED}
+
+    remaining = store.claims(now=WEDNESDAY)
+
+    assert [(item.content, item.status, item.conflict_ids) for item in remaining] == [
+        ("serwer nie działa", ClaimStatus.ACTIVE, ())
+    ]
+
+
+@pytest.mark.parametrize("persistent", [False, True])
 def test_contradiction_of_a_correction_keeps_the_new_support(tmp_path, persistent: bool) -> None:
     store = _store(tmp_path, persistent)
     store.revise_claim(_candidate(proposition="serwer działa"), now=NOW)
