@@ -5,13 +5,21 @@ param(
     [int]$VisualCheckIntervalMs = 1000,
     [int]$MinCaptureIntervalMs = 1500,
     [switch]$ContextOnly,
-    [switch]$Restart
+    [switch]$Restart,
+    [switch]$OverwriteAppSettings
 )
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $envPath = Join-Path $projectRoot 'listener\.env'
 $dataDir = Join-Path $env:USERPROFILE '.screenpipe'
+
+if ($OverwriteAppSettings -and $ContextOnly) {
+    throw (
+        '-OverwriteAppSettings dziala tylko w pelnym trybie; ' +
+        'tryb kontekstowy nie zmienia ustawien aplikacji Screenpipe.'
+    )
+}
 
 function Test-Port([int]$Port) {
     return [bool](Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
@@ -43,11 +51,15 @@ function Set-EnvValue([string]$Path, [string]$Name, [string]$Value) {
 
 function Set-UnfilteredCaptureSettings([string]$StorePath) {
     if (-not (Test-Path -LiteralPath $StorePath)) {
-        return
+        return $false
     }
     $store = Get-Content -LiteralPath $StorePath -Raw | ConvertFrom-Json
     if (-not $store.settings) {
-        return
+        return $false
+    }
+    $backupPath = "$StorePath.voiceloop-backup"
+    if (-not (Test-Path -LiteralPath $backupPath)) {
+        Copy-Item -LiteralPath $StorePath -Destination $backupPath
     }
     $values = [ordered]@{
         appContext = 'both'
@@ -87,6 +99,7 @@ function Set-UnfilteredCaptureSettings([string]$StorePath) {
         $json,
         [System.Text.UTF8Encoding]::new($false)
     )
+    return $true
 }
 
 $screenpipeCommand = Get-Command screenpipe -ErrorAction SilentlyContinue
@@ -116,7 +129,18 @@ if ($Restart) {
     }
 }
 
-Set-UnfilteredCaptureSettings -StorePath (Join-Path $dataDir 'store.bin')
+if ($OverwriteAppSettings) {
+    if (Set-UnfilteredCaptureSettings -StorePath (Join-Path $dataDir 'store.bin')) {
+        Write-Warning (
+            'Nadpisano ustawienia aplikacji Screenpipe (store.bin): bez redakcji PII, ' +
+            'z klawiatura, schowkiem i oknami incognito. Pierwotna kopia: ' +
+            'store.bin.voiceloop-backup.'
+        )
+    }
+    else {
+        Write-Output 'Nie znaleziono ustawien aplikacji Screenpipe; store.bin bez zmian.'
+    }
+}
 $env:SCREENPIPE_KEEP_NORMAL_PRIORITY = '1'
 
 $token = (& screenpipe auth token 2>$null | Out-String).Trim()

@@ -87,11 +87,13 @@ Capabilities żyją w `voiceloop_capabilities_v1`. Pamięć w `voiceloop_memory`
 
 **Kod.** `ActionRegistry._register`, `enforce_policy`. `CommandPlan.confirmation_required`. `CommandExecutor.submit` / `confirm`. Assembler: HIGH ⇒ confirmation.
 
-**Stan katalogu (20.09.2026).** 0 akcji `high`. Medium z confirmation:
+**Stan katalogu (08.12.2026).** 0 akcji `high`. Medium z confirmation:
 `open_shell_item`, `close_window_under_cursor`, `rename_under_cursor`,
-`write_active_notepad`, `paste_text_safe`, `run_uivision_macro`, `remember`,
-`remember_last_source`. `create_note` pozostaje medium bez zgody; nie mylić go
-z focus-bound `write_active_notepad`.
+`write_active_notepad`, `paste_text_safe`, `run_uivision_macro`, `create_note`,
+`remember`, `remember_last_source`. `create_note` wymaga zgody od 08.12.2026:
+makro UI.Vision po stałej pauzie wpisuje tekst (`XType`) w okno, które ma
+wtedy fokus, a nie gwarantuje, że jest to nowy Notatnik. Nie mylić go z
+focus-bound `write_active_notepad`.
 
 ---
 

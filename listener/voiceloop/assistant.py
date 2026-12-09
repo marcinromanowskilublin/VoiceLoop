@@ -16,7 +16,7 @@ from .context.review import live_screen_item, question_is_deictic
 from .conversation_telemetry import ConversationTelemetry
 from .embeddings import EmbeddingUnavailableError, OpenAICompatibleEmbeddingClient
 from .events import EventBus
-from .executor import CommandExecutor
+from .executor import MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS, CommandExecutor
 from .knowledge_tools import KnowledgeToolOrchestrator
 from .memory import MemoryStore
 from .memory_vectorization import (
@@ -1199,7 +1199,13 @@ class AssistantService:
         ):
             waiter = getattr(self.executor, "wait_for_completion", None)
             if callable(waiter):
-                command = await waiter(pending_id)
+                try:
+                    command = await waiter(
+                        pending_id,
+                        timeout_seconds=MANAGED_TURN_COMPLETION_TIMEOUT_SECONDS,
+                    )
+                except TimeoutError:
+                    command = await self.memory.get_command(pending_id)
         result_text = self._confirmation_result_text(command)
         plan = CommandPlan(
             request_id=request.request_id,
@@ -1230,6 +1236,7 @@ class AssistantService:
             item.request_id
             for item in recent
             if item.status is CommandStatus.AWAITING_CONFIRMATION
+            and not (item.plan is not None and item.plan.requires_clarification)
         ]
         if len(awaiting) == 1:
             return awaiting[0]

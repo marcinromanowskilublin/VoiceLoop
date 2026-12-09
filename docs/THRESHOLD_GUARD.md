@@ -70,12 +70,17 @@ Out-of-scope thresholds should be named as `unmeasured`, not silently ignored.
 
 ## Retention And Prune
 
-Vector memories can carry `expires_at`, but automatic pruning remains off by
-default with `VECTOR_MEMORY_PRUNE_ENABLED=false`. Keep it that way unless a
-dry-run has shown exactly how many Qdrant and SQLite records would be removed.
+Vector memories can carry `expires_at`. The private-data retention worker is on
+by default (`PRIVATE_DATA_PRUNE_ENABLED=true`, `PRIVATE_DATA_PRUNE_DRY_RUN=false`)
+and deletes expired Qdrant points from the primary, shadow and context-episode
+collections, together with expired SQLite records and managed audio, once
+`PRIVATE_DATA_ROLLOUT_GRACE_DAYS` (7 by default) have passed since destructive
+mode was first enabled. Set `PRIVATE_DATA_PRUNE_DRY_RUN=true` to only report
+what would be removed.
 
-`QdrantVectorStore.prune_expired()` is dry-run by default. Deleting expired
-records requires an explicit runtime flag and should be treated as an operational
+`VECTOR_MEMORY_PRUNE_ENABLED=false` disables only the separate Screenpipe memory
+prune loop; it does not stop the retention worker. `QdrantVectorStore.prune_expired()`
+defaults to dry-run when called directly. Treat deletion as an operational
 cleanup step, not as part of threshold calibration.
 
 ## RRF Variants

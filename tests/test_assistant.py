@@ -1648,3 +1648,58 @@ def test_n8n_client_when_disabled() -> None:
         assert plan is None
 
     asyncio.run(scenario())
+
+
+def test_voice_confirmation_skips_commands_awaiting_clarification(tmp_path) -> None:
+    async def scenario() -> None:
+        memory = MemoryStore(tmp_path / "voice.db")
+        await memory.initialize()
+        assistant = _assistant(
+            memory,
+            router=RouterStub(),
+            n8n=N8nStub(),
+            executor=ExecutorStub(memory),
+            tts=TTSStub(),
+        )
+        confirmable = CommandRequest(text="zamknij okno pod kursorem")
+        await memory.create_command(confirmable)
+        await memory.update_command(
+            confirmable.request_id,
+            status=CommandStatus.AWAITING_CONFIRMATION,
+            plan=CommandPlan(
+                request_id=confirmable.request_id,
+                intent="task",
+                confidence=1.0,
+                steps=[
+                    PlanStep(
+                        action_id="close_window_under_cursor",
+                        confirmation_required=True,
+                    )
+                ],
+            ),
+        )
+        ambiguous = CommandRequest(text="zamknij to")
+        await memory.create_command(ambiguous)
+        await memory.update_command(
+            ambiguous.request_id,
+            status=CommandStatus.AWAITING_CONFIRMATION,
+            plan=CommandPlan(
+                request_id=ambiguous.request_id,
+                intent="task",
+                confidence=0.4,
+                steps=[PlanStep(action_id="close_window_under_cursor")],
+                requires_clarification=True,
+                clarification_question="Które okno?",
+            ),
+        )
+
+        assert await assistant._pending_confirmation_id() == confirmable.request_id
+
+        await memory.update_command(
+            confirmable.request_id,
+            status=CommandStatus.CANCELLED,
+        )
+
+        assert await assistant._pending_confirmation_id() is None
+
+    asyncio.run(scenario())

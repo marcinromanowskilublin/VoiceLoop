@@ -162,7 +162,7 @@ class Settings(BaseSettings):
     screenpipe_deepgram_call_apps: str = (
         "zoom,teams,discord,webex,skype,slack"
     )
-    screenpipe_deepgram_enabled: bool = True
+    screenpipe_deepgram_enabled: bool = False
     screenpipe_deepgram_poll_seconds: int = 30
     screenpipe_deepgram_meeting_grace_seconds: int = 90
     screenpipe_deepgram_max_file_mb: int = 100

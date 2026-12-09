@@ -59,6 +59,13 @@ $env:VOICELOOP_PRIVATE_RECORDINGS_DB = "...\data\voiceloop.db"
 Remove-Item Env:\VOICELOOP_PRIVATE_RECORDINGS_DB
 ```
 
+Replay realnych transkryptów głosowych w
+`tests/test_conversation.py::test_real_transcript_replay_preserves_first_words_in_hybrid_path`
+działa tak samo: jest oznaczony `private_data` i czyta plik tylko po ustawieniu
+`VOICELOOP_PRIVATE_TRANSCRIPTS_JSONL` (np. lokalny
+`data\corpus\eval\voice-v1\transcripts-v1.jsonl`). Bez tej zmiennej zwykły
+`pytest` nie dotyka prywatnych transkryptów, nawet gdy leżą w `data/`.
+
 To jest prywatna kontrola lokalna, nie artefakt publiczny. Do commita nie
 wolno dodawać bazy, transkryptów, nagrań, ścieżek ani raportów zawierających
 treść z nagrania.

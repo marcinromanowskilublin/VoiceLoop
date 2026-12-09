@@ -407,6 +407,7 @@ def test_inv06_high_risk_requires_human_confirmation(tmp_path) -> None:
         "rename_under_cursor",
         "paste_text_safe",
         "run_uivision_macro",
+        "create_note",
         "remember",
         "remember_last_source",
     } <= confirmed_medium

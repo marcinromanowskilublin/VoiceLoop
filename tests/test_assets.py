@@ -336,6 +336,27 @@ def test_one_click_launcher_starts_safe_complete_stack() -> None:
     assert "--disable-click-capture" in screenpipe
 
 
+def test_local_services_do_not_weaken_privacy_by_default() -> None:
+    qdrant = (ROOT / "scripts" / "start-qdrant.ps1").read_text(encoding="utf-8")
+    screenpipe = (ROOT / "scripts" / "start-screenpipe.ps1").read_text(
+        encoding="utf-8"
+    )
+
+    assert "QDRANT__SERVICE__ENABLE_CORS=false" in qdrant
+    assert "--env $corsSetting" in qdrant
+    assert "@('--env', 'QDRANT__SERVICE__API_KEY')" in qdrant
+    assert "[switch]$Recreate" in qdrant
+    assert screenpipe.count("Set-UnfilteredCaptureSettings -StorePath") == 1
+    assert re.search(
+        r"if \(\$OverwriteAppSettings\) \{\r?\n\s+if \(Set-UnfilteredCaptureSettings -StorePath",
+        screenpipe,
+    )
+    assert re.search(
+        r"if \(\$OverwriteAppSettings -and \$ContextOnly\) \{\r?\n\s+throw",
+        screenpipe,
+    )
+
+
 def test_voiceattack_dispatcher_preserves_fixed_command_ids() -> None:
     dispatcher = (ROOT / "scripts" / "send-command.ps1").read_text(encoding="utf-8")
 

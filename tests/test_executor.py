@@ -1,5 +1,7 @@
 import asyncio
 
+import pytest
+
 import voiceloop.executor as executor_module
 from voiceloop.events import EventBus
 from voiceloop.executor import CommandExecutor
@@ -343,3 +345,148 @@ async def test_managed_turn_waits_for_result_without_executor_speech(tmp_path) -
     assert completed.status is CommandStatus.SUCCEEDED
     assert completed.results[0].message == "ok"
     assert actions.spoken == []
+
+
+class BlockingActions(FakeActions):
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = asyncio.Event()
+
+    async def execute(self, step: PlanStep) -> ActionResult:
+        self.executed.append(step)
+        self.started.set()
+        await asyncio.Event().wait()
+        raise AssertionError("blocking action must be cancelled")
+
+
+async def _start_blocking_managed_command(
+    tmp_path,
+) -> tuple[MemoryStore, CommandExecutor, BlockingActions, str]:
+    store = MemoryStore(tmp_path / "voice.db")
+    await store.initialize()
+    request = CommandRequest(text="test", managed_voice_turn=True)
+    await store.create_command(request)
+    actions = BlockingActions()
+    executor = CommandExecutor(
+        memory=store,
+        actions=actions,  # type: ignore[arg-type]
+        events=EventBus(),
+        queue_limit=2,
+    )
+    await executor.start()
+    await executor.submit(
+        CommandPlan(
+            request_id=request.request_id,
+            intent="task",
+            confidence=1,
+            steps=[PlanStep(action_id="fake")],
+            managed_voice_turn=True,
+        )
+    )
+    await asyncio.wait_for(actions.started.wait(), timeout=1)
+    return store, executor, actions, request.request_id
+
+
+async def test_confirm_never_executes_a_clarification_plan(tmp_path) -> None:
+    store = MemoryStore(tmp_path / "voice.db")
+    await store.initialize()
+    request = CommandRequest(text="test")
+    await store.create_command(request)
+    actions = FakeActions()
+    executor = CommandExecutor(
+        memory=store,
+        actions=actions,  # type: ignore[arg-type]
+        events=EventBus(),
+        queue_limit=2,
+    )
+    await executor.start()
+    plan = CommandPlan(
+        request_id=request.request_id,
+        intent="task",
+        confidence=0.4,
+        steps=[PlanStep(action_id="fake")],
+        requires_clarification=True,
+        clarification_question="Które okno?",
+    )
+
+    waiting = await executor.submit(plan)
+    confirmed = await executor.confirm(request.request_id)
+    await asyncio.sleep(0.05)
+    await executor.close()
+
+    assert waiting is not None
+    assert waiting.status is CommandStatus.AWAITING_CONFIRMATION
+    assert confirmed is not None
+    assert confirmed.status is CommandStatus.REJECTED
+    assert confirmed.error == executor_module.CLARIFICATION_NOT_CONFIRMABLE
+    assert actions.executed == []
+
+
+async def test_stop_all_releases_waiter_of_running_command(tmp_path) -> None:
+    _, executor, _, request_id = await _start_blocking_managed_command(tmp_path)
+    waiter = asyncio.create_task(executor.wait_for_completion(request_id))
+    await asyncio.sleep(0.05)
+
+    await executor.stop_all()
+    completed = await asyncio.wait_for(waiter, timeout=1)
+    await executor.close()
+
+    assert completed is not None
+    assert completed.status is CommandStatus.CANCELLED
+
+
+async def test_wait_for_completion_times_out_instead_of_hanging(tmp_path) -> None:
+    _, executor, _, request_id = await _start_blocking_managed_command(tmp_path)
+
+    with pytest.raises(TimeoutError):
+        await executor.wait_for_completion(request_id, timeout_seconds=0.1)
+    await executor.stop_all()
+    await executor.close()
+
+
+async def test_wait_for_completion_sees_finish_racing_registration(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    store = MemoryStore(tmp_path / "voice.db")
+    await store.initialize()
+    request = CommandRequest(text="test", managed_voice_turn=True)
+    await store.create_command(request)
+    executor = CommandExecutor(
+        memory=store,
+        actions=FakeActions(),  # type: ignore[arg-type]
+        events=EventBus(),
+        queue_limit=2,
+    )
+    await executor.start()
+    await executor.submit(
+        CommandPlan(
+            request_id=request.request_id,
+            intent="task",
+            confidence=1,
+            steps=[PlanStep(action_id="fake")],
+            managed_voice_turn=True,
+        )
+    )
+    await wait_for_status(store, request.request_id, CommandStatus.SUCCEEDED)
+    real_get_command = store.get_command
+    reads = 0
+
+    async def stale_first_read(request_id: str):
+        nonlocal reads
+        reads += 1
+        command = await real_get_command(request_id)
+        if reads == 1 and command is not None:
+            return command.model_copy(update={"status": CommandStatus.EXECUTING})
+        return command
+
+    monkeypatch.setattr(store, "get_command", stale_first_read)
+
+    completed = await asyncio.wait_for(
+        executor.wait_for_completion(request.request_id),
+        timeout=1,
+    )
+    await executor.close()
+
+    assert completed is not None
+    assert completed.status is CommandStatus.SUCCEEDED

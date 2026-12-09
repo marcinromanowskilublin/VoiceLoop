@@ -66,7 +66,7 @@ VoiceLoop is not another chatbot and it is not primarily a voice assistant. It s
 | Windows and apps | foreground and project context | Windows-first, opt-in projections |
 | Text | direct questions and operator commands | loopback API with local token |
 | Voice | optional STT or VoiceAttack input adapter | not required by the context core |
-| Screenpipe | optional historical desktop evidence | local, gated and off where documented |
+| Screenpipe | historical desktop evidence when its local service runs | launcher defaults to context-only capture; full capture and cloud meeting transcription are opt-in |
 
 No single adapter defines the product. Voice can submit the same bounded input as text, but the durable value is the context layer built between sources. The committed synthetic evaluation set verifies contracts, not private-data quality, production readiness or 100% retrieval accuracy.
 
@@ -113,10 +113,13 @@ This second diagram describes implemented storage and verification contracts. Th
 | FastAPI, local UI, token boundary | External voice/model services | Routing V2 live promotion |
 | SQLite memory, events, episodes, FTS | Time-first timeline recall | Dual-track retrieval selection |
 | Typed plans, registry, local risk policy | Document/project ingest & projections | Adaptive retrieval serving |
-| STOP, executor, confirmation pathway | Qdrant and Screenpipe adapters | Commitment analysis as authority |
+| STOP, executor, confirmation pathway | Full Screenpipe capture, Deepgram meeting transcription | Commitment analysis as authority |
 | Persistent incremental graph API | Optional desktop automations | Situation State as action source |
+| Qdrant index and Screenpipe context when their loopback services run | Qdrant API key | — |
 
 Implementation and automated regression coverage are **not** proof of a live microphone, private retrieval quality, target Windows latency, or production deployment. Runtime flags and local `.env` may change enabled behavior. See the [detailed active/shadow/planned inventory](docs/ARCHITECTURE_CURRENT.md).
+
+**Data defaults.** Qdrant and the Screenpipe context adapter are enabled by default (`QDRANT_ENABLED=true`, `SCREENPIPE_ENABLED=true`) and are used whenever their local services answer on loopback. The launcher starts Screenpipe in context-only mode (no audio, keyboard, clipboard or click capture) and Qdrant on `127.0.0.1` with CORS disabled; set `QDRANT_API_KEY` and run `scripts/start-qdrant.ps1 -Recreate` to require a key. Sending finished Screenpipe meeting audio to Deepgram (`SCREENPIPE_DEEPGRAM_ENABLED`) and full Screenpipe capture (`start-all.ps1 -FullScreenpipeCapture`) are opt-in. Private-data retention is on by default and permanently deletes expired records, managed audio and expired Qdrant vectors after a 7-day rollout grace; `PRIVATE_DATA_PRUNE_DRY_RUN=true` keeps it report-only.
 
 ## Safety Model
 
