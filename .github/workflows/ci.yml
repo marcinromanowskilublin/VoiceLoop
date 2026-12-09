@@ -90,7 +90,7 @@ jobs:
         run: cat ../artifacts/context-evidence-demo/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload context evidence
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: context-evidence-${{ github.sha }}
           path: artifacts/context-evidence-demo
