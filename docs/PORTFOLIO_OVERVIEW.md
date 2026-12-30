@@ -1,36 +1,49 @@
 # VoiceLoop — technical portfolio at a glance
 
-<img src="img/portfolio-hero.svg" alt="VoiceLoop project hero." width="100%">
+**A two-minute summary for engineering, AI-safety, and architecture reviewers.**
 
 ## The design challenge
 
-Build a locally anchored AI context layer that can distinguish **what was observed**, **what is being requested**, and **what is actually permitted to happen**.
+Build a local-first AI context layer that preserves three distinctions conventional assistants flatten: **what was observed**, **what is being requested**, and **what is actually permitted to happen**.
 
-<img src="img/portfolio-system.svg" alt="Source-to-evidence architecture with a separate action authority boundary." width="100%">
+![VoiceLoop capability map showing the implemented Windows host alongside professional-practice and interactive-world adapter directions](img/voiceloop-capability-map-en-v1.png)
 
-## Three engineering contributions
+*Product and adapter direction—the Windows-first core is implemented; professional-practice and interactive-world integrations remain adapter directions governed by the same contracts.*
 
-### 1. A time- and provenance-aware memory core
-SQLite records the authoritative event, timestamp and source. Qdrant provides derived candidate ranking. An outbox and monotonic generations keep index updates observable. Time-first recall and adaptive vector strategies remain gated or shadow-only where specified.
+## Four engineering contributions
 
-### 2. An incremental conversation graph
-<img src="img/portfolio-conversation.svg" alt="Concept graph with two diarized speakers and preserved nodes." width="100%">
+### 1. Canonical SQLite memory with generation-fenced Qdrant coupling
+SQLite owns content, timestamps, source identity, retention, and tombstones. Qdrant provides derived candidate ranking. A transactional outbox (`context_index_state` + `context_index_outbox`), monotonic generations, lease tokens, model-fingerprint checks, and delete fences prevent stale vectors from re-entering context. Time-first recall and adaptive strategies remain opt-in or shadow where specified.
 
-Operations are **add / enrich / link / revise**, applied to an existing graph; IDs, positions and history persist. A deterministic heuristic can propose nodes, but a semantic-quality evaluation on real conversations is not established. Tests: [graph regression suite](../tests/test_conversation_graph.py).
+![Time-first retrieval architecture: SQLite holds canonical content, time and provenance while the bounded cascade selects and verifies Qdrant candidates](img/voiceloop-sqlite-cascade-architecture-en-v1.png)
 
-### 3. Proof-oriented evaluation
-<img src="img/portfolio-evidence.svg" alt="Five-record synthetic Recall-at-3 comparison; FTS 1.0, RRF5 0.75, cascade 1.0, adaptive 1.0." width="100%">
+- Code: [`listener/voiceloop/context/vectorization.py`](../listener/voiceloop/context/vectorization.py) · [`listener/voiceloop/context/retrieval.py`](../listener/voiceloop/context/retrieval.py)
+- Tests: [`tests/test_context_index_coupling.py`](../tests/test_context_index_coupling.py) · [`tests/test_context_retrieval_integrity.py`](../tests/test_context_retrieval_integrity.py)
 
-The reported results are from a **synthetic five-record fixture**, with no private data and deterministic lexical hash embeddings. RRF5's topic miss remains visible. The evidence pack also checks a local action stops at confirmation without running its handler. [Full reproducible results](evaluation/context-evidence-v1/report.md).
+### 2. Fail-closed execution boundary (`INV-01`–`INV-12`)
+> **Model proposes. Local code decides. Executor reports success.**
 
-## The security principle
+The LLM returns a typed `ProposedPlan` with no shell or tool execution rights. Local code binds against 44 registered `ActionSpec`s (0 `high`, 9 `medium` with mandatory confirmation), raises risk if the model under-declares it, enforces a 300 s confirmation TTL in a single-queue executor, and routes `STOP` deterministically ahead of any LLM call.
 
-> A model proposes. A local policy validates. An executor reports success.
+- Code: [`listener/voiceloop/actions.py`](../listener/voiceloop/actions.py) · [`listener/voiceloop/executor.py`](../listener/voiceloop/executor.py)
+- Tests: [`tests/test_architecture_invariants.py`](../tests/test_architecture_invariants.py)
 
-Retrieved data never becomes executable intent by itself. This is an engineering architecture with bounded regression tests, **not** a claim of clinical safety, real-world reliability or full deployment validation.
+### 3. Append-only temporal claims & incremental conversation graph
+- **`SituationState V1`** separates event time, knowledge time, and recording time in an append-only SQLite ledger (`GET /api/v1/situation`, read-only). Recency alone never overwrites conflicts, and speaker repetition never inflates confidence.
+- **Incremental conversation graph** (`/graph`) applies `add / enrich / link / revise` operations while preserving node IDs, positions, and revision history. Concept extraction is heuristic and not benchmarked as deep semantic understanding.
 
-## Read the implementation
+- Code: [`listener/voiceloop/situation/claims.py`](../listener/voiceloop/situation/claims.py) · [`listener/voiceloop/conversation_graph.py`](../listener/voiceloop/conversation_graph.py)
+- Tests: [`tests/test_situation_claims_v1.py`](../tests/test_situation_claims_v1.py) · [`tests/test_conversation_graph.py`](../tests/test_conversation_graph.py)
 
-[Source code](../listener/voiceloop/) · [Current architecture](ARCHITECTURE_CURRENT.md) · [Case study](PORTFOLIO_CASE_STUDY.md) · [Evidence and claims](CLAIMS_AND_EVIDENCE.md) · [Repository home](../README.md)
+### 4. Auditable, zero-network evidence pack (preserving known misses)
+A single offline command runs real SQLite + local Qdrant on a five-record synthetic contract fixture, verifies `handler_calls = 0` at the confirmation gate, and keeps `RRF5`'s `topic:miss` visible instead of cherry-picking results. Synthetic contract checks are explicitly kept separate from private-data quality and target-Windows benchmarks.
 
-<sub>Portfolio status reviewed 2026-11-24. No release version change.</sub>
+- Command & report: [`scripts/run_context_evidence_demo.py`](../scripts/run_context_evidence_demo.py) · [`docs/evaluation/context-evidence-v1/report.md`](evaluation/context-evidence-v1/report.md)
+
+## Honest boundaries
+
+VoiceLoop is a **research prototype**, not a medical device and **not clinically validated**. Its primary remaining gap is empirical evaluation on representative private history outside the repository.
+
+## Continue reading
+
+[Repository home](../README.md) · [Case study](PORTFOLIO_CASE_STUDY.md) · [Current architecture](ARCHITECTURE_CURRENT.md) · [Architecture invariants](ARCHITECTURE_INVARIANTS.md) · [Claims and evidence](CLAIMS_AND_EVIDENCE.md) · [Full docs index](README.md)
