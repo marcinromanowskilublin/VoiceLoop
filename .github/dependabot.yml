@@ -1,15 +1,8 @@
 version: 2
 updates:
-  - package-ecosystem: "pip"
-    directory: "/listener"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
-    labels:
-      - "dependencies"
-    commit-message:
-      prefix: "deps"
-
+  # Python dependencies in listener/requirements.in include Windows-only packages
+  # (pywin32, pywinauto) that cannot be resolved on Dependabot's Linux runner.
+  # Security auditing of the locked Windows requirements runs in ci.yml via pip-audit.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

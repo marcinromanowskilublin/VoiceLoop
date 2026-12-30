@@ -190,7 +190,7 @@ def test_public_context_evidence_is_committed_and_ci_generated() -> None:
     assert "scripts\\run_context_evidence_demo.py" in readme
     assert "docs/evaluation/context-evidence-v1/report.md" in readme
     assert "run_context_evidence_demo.py" in workflow
-    assert "actions/upload-artifact@v6" in workflow
+    assert re.search(r"actions/upload-artifact@v\d+", workflow)
 
     with Image.open(ROOT / "docs" / "img" / "voiceloop-context-evidence.png") as image:
         assert image.size == (1440, 1200)
