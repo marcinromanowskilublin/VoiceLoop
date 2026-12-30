@@ -40,7 +40,7 @@
 
 <img src="img/portfolio-evidence.svg" alt="Synthetic retrieval comparison: five records, not a model-quality benchmark." width="100%">
 
-More diagrams: [context workspace](img/voiceloop-context-workspace.svg) · [execution boundary](img/voiceloop-safe-execution.svg) · [dual-track](img/voiceloop-dual-track-flow.svg) · [time certainty](img/voiceloop-time-certainty.svg) · [arbiter](img/voiceloop-arbiter-outcomes.svg) · [memory architecture](img/voiceloop-memory-architecture.svg).
+More diagrams: [context workspace](img/voiceloop-context-workspace.svg) · [execution boundary](img/voiceloop-safe-execution.svg) · [dual-track](img/voiceloop-dual-track-flow.svg) · [time certainty](img/voiceloop-time-certainty.svg) · [arbiter](img/voiceloop-arbiter-outcomes.svg) · [dynamic memory coupling](img/voiceloop-dynamic-memory-coupling.svg) · [memory architecture](img/voiceloop-memory-architecture.svg).
 
 ## Repository map
 
