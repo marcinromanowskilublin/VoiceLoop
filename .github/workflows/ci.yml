@@ -42,6 +42,7 @@ jobs:
           ../tests
           ../vectorscope
           ../scripts/voice_capture_server.py
+          ../scripts/minimalizuj_studio.py
           ../scripts/holding-commands/server.py
           ../scripts/calibration-phrases/server.py
           ../scripts/run_context_evidence_demo.py

@@ -120,3 +120,51 @@ def test_explicit_execution_bridge_never_runs_without_confirmation(monkeypatch):
     assert studio.command_status("test-1")["status"] == "succeeded"
     with pytest.raises(ValueError, match="request_id"):
         studio.command_status("../../other")
+
+
+def test_store_closes_sqlite_connections_after_every_operation(tmp_path, monkeypatch):
+    opened = []
+    closed = []
+    real_connect = studio.sqlite3.connect
+
+    class TrackingConnection(studio.sqlite3.Connection):
+        def close(self) -> None:
+            closed.append(self)
+            super().close()
+
+    def tracked_connect(*args, **kwargs):
+        kwargs.setdefault("factory", TrackingConnection)
+        conn = real_connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(studio.sqlite3, "connect", tracked_connect)
+    db_path = tmp_path / "closing.sqlite3"
+    db = studio.CalibrationStudio(db_path)
+    saved = db.save(
+        {
+            "expected": "Minimalizuj",
+            "heard": "minimalizoo",
+            "corrected": "minimalizuj nowe",
+            "expected_action": "minimize_all_windows",
+        },
+        tmp_path,
+    )
+    db.snapshot()
+    db.change_alias(saved["id"], True)
+    bad = db.save(
+        {
+            "expected": "Minimalizuj",
+            "heard": "stop",
+            "corrected": "stop",
+            "expected_action": "minimize_all_windows",
+        },
+        tmp_path,
+    )
+    with pytest.raises(ValueError, match="Konflikt"):
+        db.change_alias(bad["id"], True)
+
+    assert opened
+    assert len(closed) == len(opened)
+    db_path.unlink()
+
