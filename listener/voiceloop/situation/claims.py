@@ -330,7 +330,8 @@ def assess_claim(
         )
 
     if live and all(
-        _ends_before(candidate.valid_until, claim.valid_from) for claim in live
+        _ends_before(candidate.valid_from, candidate.valid_until, claim.valid_from)
+        for claim in live
     ):
         anchor = sorted(live, key=_sort_key)[0]
         return _decision(
@@ -356,7 +357,8 @@ def assess_claim(
             )
         ]
         if not overlapping and all(
-            _starts_after(candidate.valid_from, claim.valid_until) for claim in differing
+            _starts_after(candidate.valid_from, claim.valid_from, claim.valid_until)
+            for claim in differing
         ):
             previous = _latest(differing)
             return _decision(
@@ -440,10 +442,13 @@ def _apply(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) -> None
         _confirm(state, event)
         return
     if event.verdict is RevisionVerdict.CORRECTION:
-        for claim_id in _replaced_by(state, event):
+        replaced = _replaced_by(state, event)
+        for claim_id in replaced:
             state[claim_id] = state[claim_id].model_copy(
                 update={"status": ClaimStatus.SUPERSEDED}
             )
+        if replaced:
+            _prune_superseded_conflicts(state)
         _insert_new(state, event, ClaimStatus.ACTIVE)
         return
     if event.verdict is RevisionVerdict.CONTRADICTION:
@@ -476,7 +481,7 @@ def _replaced_by(
         if _overlaps(claim.valid_from, claim.valid_until, event.valid_from, event.valid_until):
             if _claim_rank(claim) < rank:
                 replaced.append(claim.claim_id)
-        elif _starts_after(event.valid_from, claim.valid_until):
+        elif _starts_after(event.valid_from, claim.valid_from, claim.valid_until):
             replaced.append(claim.claim_id)
     return replaced
 
@@ -492,6 +497,13 @@ def _insert_new(
         state[event.claim_id] = _fresh(event, status=status, supports=(support,))
         return
     if current.status is not ClaimStatus.SUPERSEDED:
+        merged = _merge_support(current.supports, support)
+        if merged is not current.supports:
+            state[event.claim_id] = _with_supports(
+                current,
+                merged,
+                status=current.status,
+            )
         return
     lineage = (
         event.previous_claim_id
@@ -522,6 +534,32 @@ def _confirm(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) -> No
     )
 
 
+def _is_live(state: dict[str, TemporalClaimV1], claim_id: str) -> bool:
+    claim = state.get(claim_id)
+    return claim is not None and claim.status is not ClaimStatus.SUPERSEDED
+
+
+def _prune_superseded_conflicts(state: dict[str, TemporalClaimV1]) -> None:
+    for claim_id, claim in list(state.items()):
+        if claim.status is ClaimStatus.SUPERSEDED or not claim.conflict_ids:
+            continue
+        live_conflicts = tuple(
+            other_id
+            for other_id in claim.conflict_ids
+            if other_id != claim_id and _is_live(state, other_id)
+        )
+        if live_conflicts == claim.conflict_ids:
+            continue
+        next_status = (
+            ClaimStatus.ACTIVE
+            if claim.status is ClaimStatus.CONTRADICTED and not live_conflicts
+            else claim.status
+        )
+        state[claim_id] = claim.model_copy(
+            update={"status": next_status, "conflict_ids": live_conflicts}
+        )
+
+
 def _contradict(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) -> None:
     support = _support(event)
     current = state.get(event.claim_id)
@@ -534,13 +572,15 @@ def _contradict(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) ->
             status=current.status,
         )
     live_conflicts = tuple(
-        other_id for other_id in event.conflicts_with if other_id in state
+        other_id
+        for other_id in event.conflicts_with
+        if other_id != event.claim_id and _is_live(state, other_id)
     )
     conflicts = tuple(
         dict.fromkeys(
             claim_id
             for claim_id in (*current.conflict_ids, *live_conflicts)
-            if claim_id in state
+            if claim_id != event.claim_id and _is_live(state, claim_id)
         )
     )
     state[event.claim_id] = current.model_copy(
@@ -551,7 +591,13 @@ def _contradict(state: dict[str, TemporalClaimV1], event: ClaimRevisionEvent) ->
     )
     for other_id in live_conflicts:
         other = state[other_id]
-        merged = tuple(dict.fromkeys((*other.conflict_ids, event.claim_id)))
+        merged = tuple(
+            dict.fromkeys(
+                claim_id
+                for claim_id in (*other.conflict_ids, event.claim_id)
+                if claim_id != other_id and _is_live(state, claim_id)
+            )
+        )
         state[other_id] = other.model_copy(
             update={"status": ClaimStatus.CONTRADICTED, "conflict_ids": merged}
         )
@@ -673,29 +719,49 @@ def _claim_rank(claim: TemporalClaimV1) -> int:
     return max(_TRUST_RANK[support.trust_class] for support in claim.supports)
 
 
+def _is_point(start: datetime | None, end: datetime | None) -> bool:
+    return start is not None and end is not None and start == end
+
+
+def _precedes(
+    earlier_from: datetime | None,
+    earlier_until: datetime | None,
+    later_from: datetime | None,
+) -> bool:
+    if earlier_until is None or later_from is None:
+        return False
+    if _is_point(earlier_from, earlier_until):
+        return earlier_until < later_from
+    return earlier_until <= later_from
+
+
 def _overlaps(
     left_from: datetime | None,
     left_until: datetime | None,
     right_from: datetime | None,
     right_until: datetime | None,
 ) -> bool:
-    if left_until is not None and right_from is not None and left_until <= right_from:
+    if _precedes(left_from, left_until, right_from):
         return False
-    if right_until is not None and left_from is not None and right_until <= left_from:
+    if _precedes(right_from, right_until, left_from):
         return False
     return True
 
 
-def _ends_before(candidate_until: datetime | None, other_from: datetime | None) -> bool:
-    if candidate_until is None or other_from is None:
-        return False
-    return candidate_until <= other_from
+def _ends_before(
+    candidate_from: datetime | None,
+    candidate_until: datetime | None,
+    other_from: datetime | None,
+) -> bool:
+    return _precedes(candidate_from, candidate_until, other_from)
 
 
-def _starts_after(candidate_from: datetime | None, other_until: datetime | None) -> bool:
-    if candidate_from is None or other_until is None:
-        return False
-    return candidate_from >= other_until
+def _starts_after(
+    candidate_from: datetime | None,
+    other_from: datetime | None,
+    other_until: datetime | None,
+) -> bool:
+    return _precedes(other_from, other_until, candidate_from)
 
 
 def _latest(claims: Sequence[TemporalClaimV1]) -> TemporalClaimV1:

@@ -632,3 +632,315 @@ def test_retention_prunes_expired_claim_and_keeps_durable_one(tmp_path) -> None:
     restored = SituationStore(store.path).claims(now=later)
     assert [item.content for item in restored] == ["serwer działa"]
     assert restored[0].source_ids == ("keep",)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_replay_keeps_reinstated_support_after_intermediate_correction_expires(
+    tmp_path,
+    persistent: bool,
+) -> None:
+    store = _store(tmp_path, persistent)
+    store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="u-jan",
+            trust=EvidenceTrustClass.OBSERVED,
+            confidence=0.5,
+        ),
+        now=NOW,
+    )
+    store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="anna",
+            source_id="u-anna",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            learned_at=NOW,
+            expires_at=MONDAY,
+        ),
+        now=NOW,
+    )
+    reinstated = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="healthcheck",
+            trust=EvidenceTrustClass.AUTHORITATIVE,
+            learned_at=NOW,
+            confidence=0.9,
+        ),
+        now=NOW,
+    )
+    assert reinstated.verdict is RevisionVerdict.CORRECTION
+
+    replayed = store.claims(now=WEDNESDAY)
+    assert len(replayed) == 1
+    assert replayed[0].status is ClaimStatus.ACTIVE
+    assert replayed[0].source_ids == ("healthcheck",)
+    assert [s.trust_class for s in replayed[0].supports] == [EvidenceTrustClass.AUTHORITATIVE]
+    assert replayed[0].confidence == 0.9
+
+    challenged = store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="ola",
+            source_id="u-ola",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            learned_at=WEDNESDAY,
+        ),
+        now=WEDNESDAY,
+    )
+    assert challenged.verdict is RevisionVerdict.CONTRADICTION
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_correction_clears_superseded_claims_from_remaining_conflict_sets(
+    tmp_path,
+    persistent: bool,
+) -> None:
+    store = _store(tmp_path, persistent)
+    first = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="u-jan",
+            valid_from=MONDAY,
+            valid_until=WEDNESDAY,
+        ),
+        now=NOW,
+    )
+    second = store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="anna",
+            source_id="u-anna",
+            valid_from=TUESDAY,
+            valid_until=FRIDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert second.verdict is RevisionVerdict.CONTRADICTION
+    assert {item.status for item in store.claims(now=NOW)} == {ClaimStatus.CONTRADICTED}
+
+    corrected = store.revise_claim(
+        _candidate(
+            proposition="serwer w restarcie",
+            speaker="operator",
+            source_id="user:fix",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            valid_from=MONDAY,
+            valid_until=TUESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert corrected.verdict is RevisionVerdict.CORRECTION
+
+    by_id = {item.claim_id: item for item in store.claims(now=NOW)}
+    assert by_id[first.claim.claim_id].status is ClaimStatus.SUPERSEDED
+    assert by_id[second.claim.claim_id].status is ClaimStatus.ACTIVE
+    assert by_id[second.claim.claim_id].conflict_ids == ()
+    assert by_id[corrected.claim.claim_id].status is ClaimStatus.ACTIVE
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_contradicting_a_correction_does_not_reattach_superseded_conflicts(
+    tmp_path,
+    persistent: bool,
+) -> None:
+    store = _store(tmp_path, persistent)
+    first = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="u-jan",
+            valid_from=MONDAY,
+            valid_until=WEDNESDAY,
+        ),
+        now=NOW,
+    )
+    second = store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="anna",
+            source_id="u-anna",
+            valid_from=TUESDAY,
+            valid_until=FRIDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    correction = store.revise_claim(
+        _candidate(
+            proposition="serwer w konserwacji",
+            speaker="operator",
+            source_id="user:maint",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            valid_from=MONDAY,
+            valid_until=FRIDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert correction.verdict is RevisionVerdict.CORRECTION
+
+    disputed = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="monitoring",
+            source_id="user:mon",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            valid_from=MONDAY,
+            valid_until=WEDNESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert disputed.verdict is RevisionVerdict.CONTRADICTION
+    by_id = {item.claim_id: item for item in store.claims(now=NOW)}
+    assert by_id[second.claim.claim_id].status is ClaimStatus.SUPERSEDED
+    assert by_id[first.claim.claim_id].status is ClaimStatus.CONTRADICTED
+    assert by_id[first.claim.claim_id].conflict_ids == (correction.claim.claim_id,)
+    assert by_id[correction.claim.claim_id].conflict_ids == (first.claim.claim_id,)
+
+
+@pytest.mark.parametrize("persistent", [False, True])
+def test_point_in_time_claims_overlap_at_same_instant_and_order_cleanly(
+    tmp_path,
+    persistent: bool,
+) -> None:
+    store = _store(tmp_path, persistent)
+    initial = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="u-jan",
+            valid_from=WEDNESDAY,
+            valid_until=WEDNESDAY,
+        ),
+        now=NOW,
+    )
+    assert initial.verdict is RevisionVerdict.NEW_INFORMATION
+
+    duplicate = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="u-jan-2",
+            valid_from=WEDNESDAY,
+            valid_until=WEDNESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert duplicate.verdict is RevisionVerdict.DUPLICATE
+
+    confirmed = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="anna",
+            source_id="u-anna",
+            valid_from=WEDNESDAY,
+            valid_until=WEDNESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert confirmed.verdict is RevisionVerdict.CONFIRMATION
+
+    contradicted = store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="ola",
+            source_id="u-ola",
+            valid_from=WEDNESDAY,
+            valid_until=WEDNESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert contradicted.verdict is RevisionVerdict.CONTRADICTION
+
+    stale = store.revise_claim(
+        _candidate(
+            proposition="serwer w restarcie",
+            speaker="piotr",
+            source_id="u-piotr",
+            valid_from=TUESDAY,
+            valid_until=TUESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert stale.verdict is RevisionVerdict.STALE
+
+    corrected = store.revise_claim(
+        _candidate(
+            proposition="serwer w konserwacji",
+            speaker="operator",
+            source_id="user:fix",
+            trust=EvidenceTrustClass.USER_ASSERTED,
+            valid_from=WEDNESDAY,
+            valid_until=WEDNESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert corrected.verdict is RevisionVerdict.CORRECTION
+    assert [item.content for item in store.active_claims(now=NOW)] == ["serwer w konserwacji"]
+
+    later = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="u-later",
+            valid_from=FRIDAY,
+            valid_until=FRIDAY,
+            learned_at=FRIDAY,
+        ),
+        now=FRIDAY,
+    )
+    assert later.verdict is RevisionVerdict.CORRECTION
+    assert [item.content for item in store.active_claims(now=FRIDAY)] == ["serwer działa"]
+
+
+def test_point_in_time_claim_respects_half_open_interval_boundaries() -> None:
+    store = SituationStore()
+    store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="jan",
+            source_id="u-span",
+            valid_from=MONDAY,
+            valid_until=WEDNESDAY,
+        ),
+        now=NOW,
+    )
+    at_start = store.revise_claim(
+        _candidate(
+            proposition="serwer działa",
+            speaker="anna",
+            source_id="u-start",
+            valid_from=MONDAY,
+            valid_until=MONDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert at_start.verdict is RevisionVerdict.CONFIRMATION
+
+    at_end = store.revise_claim(
+        _candidate(
+            proposition="serwer nie działa",
+            speaker="ola",
+            source_id="u-end",
+            valid_from=WEDNESDAY,
+            valid_until=WEDNESDAY,
+            learned_at=NOW,
+        ),
+        now=NOW,
+    )
+    assert at_end.verdict is RevisionVerdict.CORRECTION
+
