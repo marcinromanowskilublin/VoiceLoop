@@ -86,6 +86,7 @@ def test_updated_documentation_has_no_missing_local_links() -> None:
     documents = (
         ROOT / "README.md",
         ROOT / "docs" / "README.md",
+        ROOT / "docs" / "PORTFOLIO_OVERVIEW.md",
         ROOT / "docs" / "PORTFOLIO_CASE_STUDY.md",
         ROOT / "docs" / "SAFETY_EVALUATION.md",
         ROOT / "docs" / "CLAIMS_AND_EVIDENCE.md",
